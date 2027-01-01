@@ -33,9 +33,8 @@ func _ready() -> void:
 	row.add_child(ShellTheme.button("Save", _save, "PrimaryButton"))
 	box.add_child(row)
 	box.add_child(UiTheme.note("Saving under an existing name replaces that save."))
-	var scroll := ScrollContainer.new()
+	var scroll := ShellTheme.scroller()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL

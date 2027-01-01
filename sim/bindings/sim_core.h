@@ -85,6 +85,11 @@ public:
     godot::Array beast_traces_near(const godot::Vector3 &direction, double within_km) const;
     godot::Array beasts_everywhere() const;   // for developer mode
     void place_beast(const godot::String &kind, const godot::Vector3 &direction);
+    // Legendary biomes, for drawing (sim_wonders.cpp). `wonder_maps` may be asked from a worker thread.
+    int64_t wonder_key() const;
+    godot::Array wonder_maps(int size) const;
+    double wonder_flood(const godot::Vector3 &direction) const;
+    godot::Array wonder_ties() const;   // for developer mode
     // Circles on the ground where no scenery stands (a cave's mouth in a forest): unit directions and radii.
     // The view that sets them raises the scenery's clearance count (scenery_view.gd).
     void keep_clear(const godot::PackedVector3Array &centres, const godot::PackedFloat64Array &radii_km);
@@ -132,6 +137,8 @@ public:
     static constexpr int kChart = 1024, kChartRim = 2;
     godot::Array relief_chart();
     void forget_relief_chart();
+    godot::Ref<godot::Image> worn_land_image();
+    static godot::TypedArray<godot::Image> paint_noise_slices();
     godot::PackedInt32Array tile_revisions(const godot::PackedInt64Array &keys) const;
     godot::Dictionary flow_lines(int kind, double spacing_km, double height) const;
     // Part 2 (sprint 5): begin the age of life, name the species, pay for rain.
@@ -190,6 +197,7 @@ public:
     void generation_jump(bool start, double years = 0.0);
     godot::Dictionary jump_progress() const;
     godot::Dictionary resource_site(const godot::Vector3 &direction, int rings);
+    godot::Dictionary get_salt_reading(int group);
     // What an Acumen choice would be judged by, before it is paid for: {goal, caveat} (empty: nothing to judge).
     godot::Dictionary inspire_goal(int group, int choice) const;
     godot::Dictionary peace_council_goal(int war_record) const;
@@ -273,7 +281,8 @@ public:
     godot::Dictionary build_terrain_tile_arrays(int face, int level, int tx, int ty, int side, double exaggeration);
     godot::PackedInt32Array get_terrain_tile_indices(int side, int stitch_mask) const;
     godot::Dictionary commit_terrain_tiles(const godot::PackedInt32Array &faces, const godot::PackedInt32Array &levels,
-                                           const godot::PackedInt32Array &txs, const godot::PackedInt32Array &tys);
+                                           const godot::PackedInt32Array &txs, const godot::PackedInt32Array &tys,
+                                           const godot::PackedInt64Array &revisions = godot::PackedInt64Array());
     void clear_terrain_tiles();
     // The known land's rivers: {from, to: directions; flow_km3, ratio}.
     godot::Dictionary get_rivers() const;
@@ -289,6 +298,7 @@ public:
     godot::Dictionary get_reserve_charter(int id) const;
     godot::Dictionary get_acumen_project(int group, int kind) const;
     godot::Dictionary get_census() const;
+    godot::Array get_industry_lines() const;
     godot::Dictionary get_atlas() const;
     // Planetwide sprint: the routes (as get_trade_routes(0, true)) and the pairs of villages
     // they join, which the view drew and laid out from: {routes, pairs: {key: {a, b, sea,
@@ -368,6 +378,10 @@ public:
     godot::Dictionary get_frame_state() const;
     godot::Array get_groups() const;
     godot::Dictionary get_group(int id) const;
+    godot::Dictionary get_group_exposure(int id) const;
+    // What a village's people are living through (sim/street_life.h), by group id: the shared, read-only
+    // reading the street view draws and any other view may ask for. Ids that are gone are left out.
+    godot::Dictionary get_street_readings(const godot::PackedInt32Array &ids) const;
     godot::Array get_trouble_groups() const;
     godot::Array get_drifting_groups() const;
     godot::Dictionary get_land_use() const;
@@ -414,6 +428,15 @@ public:
         const godot::Array &meshes, double phase, bool moving, double planet_km, double sea,
         const godot::Vector3 &eye, const godot::Array &planes, double turn_margin,
         const godot::Vector3 &anchor = godot::Vector3());
+    // The people of the one place the camera is close to (street_life.gd). `routes` run in metres east and
+    // north of the site, z the ground's radius above `ground_r` in metres; `actors` holds kFolkStride numbers
+    // each. The crew before goes on until each of its people has left. `now` runs in seconds.
+    void set_street_folk(const godot::Vector3 &site, double ground_r, const godot::Array &routes,
+                         const godot::PackedFloat32Array &actors, double now, bool at_once);
+    int step_street_folk(const godot::Ref<godot::MultiMesh> &mm, double now, double planet_km, int biome,
+                         const godot::Vector3 &eye, const godot::Array &planes, double turn_margin,
+                         const godot::Vector3 &anchor);
+    godot::PackedVector3Array street_folk_at(double now) const;  // where each stands (for tests): metres as routes
     godot::PackedInt32Array step_trade_traffic(
         double phase, double planet_km, double range_scale, double sea_r, double exaggeration,
         const godot::Vector3 &known_center, double known_radius_km, bool close, bool show_dots, bool has_hull0,
@@ -671,6 +694,7 @@ private:
         int grid_generation = -1;
         double planet_radius_km = 0.0;
         societas::TerrainTileKey key{};
+        int64_t ground_revision = 0;
         int side = 0;
         godot::PackedVector3Array vertices;
         godot::AABB bounds;
@@ -703,6 +727,7 @@ private:
     double tile_cache_planet_km_ = 0.0;
     uint64_t tile_revision_ = 0;
     std::unordered_map<uint64_t, std::shared_ptr<const CachedTileHeights>> tile_heights_cache_;
+    std::unordered_map<uint64_t, std::shared_ptr<const CachedTileHeights>> tile_heights_prev_;
     std::shared_ptr<const ActiveTerrainTiles> active_tiles_;
     // surface_points' rule on core directions: each placed on the land as drawn.
     std::vector<societas::Vec3> place_on_land_snap(const societas::Snapshot &s, const godot::Vector3 &center,
@@ -724,7 +749,11 @@ private:
     uint32_t river_count_ = 0;
     std::atomic<uint64_t> rivers_of_{0};  // the planet (Snapshot::planet_serial) river_mask_ belongs to
     // The small relief's pictures for the globe, and the relief they show (main thread).
-    std::array<godot::Ref<godot::Image>, 6> chart_faces_;
+    std::array<godot::Ref<godot::Image>, 6> chart_faces_, chart_waters_;
+    std::vector<float> chart_ground_;    // the cells' heights and lakes as the pictures show them
+    std::vector<uint8_t> chart_kinds_;
+    double chart_sea_ = 0.0, chart_radius_ = 0.0;
+    uint64_t chart_water_key_ = 0;
     std::shared_ptr<const societas::FineRelief> chart_of_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
     std::shared_ptr<const std::vector<std::pair<godot::Vector3, float>>> kept_clear_;  // (direction, reach on a unit planet)
@@ -766,6 +795,7 @@ public:
 private:
     societas_bindings::ClearanceMirror trade_occupied_;
     societas_bindings::ClearanceMirror town_occupied_;
+    std::vector<societas_bindings::StreetCrew> street_crews_;  // main thread: the crew now, last, and those leaving
     std::shared_ptr<societas_bindings::WildlifeStage> wildlife_stage_;  // main thread
     std::vector<uint32_t> trade_cand_pairs_;
     std::vector<uint32_t> trade_far_buckets_;

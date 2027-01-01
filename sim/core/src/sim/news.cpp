@@ -43,13 +43,29 @@ bool group_in_problem_followed(const Society &s, int32_t problem_id) {
 }
 
 // Whether trouble strikes what the player is waiting on: a community whose act is being followed,
+// a downwind neighbour losing food from an open weather cast, a family departing from one,
 // a home of the family that carries the flame, or anyone the player's own act brought it to.
 bool at_stake(const Society &s, const Event &ev) {
-    const auto concerns = [&](int32_t gid) {
+    const auto open_watch = [&](int32_t gid) {
         if (gid < 0) return false;
         if (s.flame.active() && s.flame.index(gid) >= 0) return true;
-        return std::any_of(s.play.watches.begin(), s.play.watches.end(),
-                           [&](const Watch &w) { return w.state == 0 && w.group == gid; });
+        for (const Watch &w : s.play.watches) {
+            if (w.state != 0) continue;
+            if (w.group == gid) return true;
+            if (w.aim == Aim::Weather) {
+                for (const WeatherTrace &t : s.weather_traces) {
+                    if (t.record != w.record) continue;
+                    for (const auto &c : t.changes)
+                        if (c.group == gid && c.downwind < -0.5) return true;
+                }
+            }
+        }
+        return false;
+    };
+    const auto concerns = [&](int32_t gid) {
+        if (open_watch(gid)) return true;
+        if (const Group *g = s.group(gid); g && g->parent >= 0 && open_watch(g->parent)) return true;
+        return false;
     };
     if (concerns(ev.group_id)) return true;
     const Problem *p = ev.problem >= 0 ? s.problem(ev.problem) : nullptr;
@@ -516,7 +532,8 @@ void notify_event(Ctx &x, news::Event ev) {
         // Scaled mode (Attention::Problems = default, Attention::Crises = higher bar).
         const double effective_bar = (s.attention == Attention::Crises) ? (bar + 10.0) : bar;
         const bool large = sc.total >= effective_bar;
-        pause = ev.own || ((crisis || warning) && (followed || stake)) || (large && (crisis || kind == kInterruptHarvest)) ||
+        pause = ev.own || ((crisis || warning || kind == kInterruptMove) && (followed || stake)) ||
+                (large && (crisis || kind == kInterruptHarvest)) ||
                 (s.run_until == RunUntil::Event && (large || followed));  // asked for: the next event of any kind
         slow = !pause && large;
     }

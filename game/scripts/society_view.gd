@@ -268,6 +268,7 @@ var _settlement_mat: ShaderMaterial
 var _far_towns_mat: ShaderMaterial
 var _marks_mat: ShaderMaterial
 var trade: TradeView               # sprint 11: goods routes and boats
+var industry: IndustryView         # lines, trains and steamers
 var crossings: CrossingView        # where routes cross rivers: fords, ferries and bridges
 var places: PlacesView             # sprint 13: the villages, harbours, roads and ruins as models
 var people_look := PeopleLook.new() # each people's colours and forms, and the textures the shaders read (people_look.gd)
@@ -379,9 +380,9 @@ func setup(main_node: Node) -> void:
 	_overlay = Control.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(_overlay)
-	_overlay.add_child(_wind_path)
+	layer.add_child(_wind_path)
 	_wind_path.setup(self)
+	layer.add_child(_overlay)
 	_overlay.add_child(_weather_marks)
 	_weather_marks.setup(self)
 	_overlay.add_child(_family)
@@ -391,6 +392,9 @@ func setup(main_node: Node) -> void:
 	trade = TradeView.new()
 	add_child(trade)
 	trade.setup(main, self)
+	industry = IndustryView.new()
+	add_child(industry)
+	industry.setup(main, self)
 	# River crossings: the fords, ferries and bridges the simulation says the routes use.
 	crossings = CrossingView.new()
 	add_child(crossings)
@@ -539,6 +543,7 @@ func clear() -> void:
 	_voice_key_seen = -1
 	if trade:
 		trade.clear()
+		industry.clear()
 	if crossings:
 		crossings.clear()
 	people_look.clear()
@@ -932,6 +937,12 @@ func _build_settlement_mesh() -> ArrayMesh:
 # A village's place as drawn (sprint 14: its models stand on a river's bank, off the water).
 func village_site(g: Dictionary) -> Vector3:
 	return village_sites.get(int(g["id"]), village_direction(g))
+
+
+# A band has no town square. Use the same accepted shelter for the visit,
+# the locator and close picking, without moving the simulation's district.
+func visit_site(g: Dictionary) -> Vector3:
+	return places.camp_sites[g.id].dir if places and places.camp_sites.has(g.id) else village_site(g)
 
 
 func _sync_settlements(state: Dictionary) -> void:
@@ -1693,7 +1704,8 @@ func _sync_marks() -> void:
 			var col := Color(0.45, 0.70, 1.0, 1.7) if wetter else Color(0.95, 0.62, 0.30, 1.7)  # (alpha above 1: with the fill)
 			marks.append({"direction": pv["downwind"], "angle": float(pv["radius_km"]) / planet_km, "color": col})
 	_wind_path.show_path(path)
-	_weather_marks.sync(_wind_path.visible)
+	var landing_kind := String(_wind_path.landing_state().get("kind", ""))
+	_weather_marks.sync((not path.is_empty() and _wind_path.visible) or landing_kind in ["rain", "clear_skies"])
 	_family.show_line(main.ui.part2.fire_sites() if main.ui else [], main.ui.part2.gift_journey() if main.ui else {})
 	main.globe.set_marks(marks)
 
@@ -3222,6 +3234,14 @@ func ruin_at(screen: Vector2) -> Dictionary:
 # The settlement under the pointer: within a few pixels of its place, or of its map symbol's own
 # size while the symbol shows (a city's wide mark is as easy to point at as a farm's dot).
 func _settlement_at(cam: Camera3D, screen: Vector2, close: bool) -> Dictionary:
+	if close and places and main.rig.dist * _planet_km() < 1.0:
+		for id in places.camp_sites:
+			var dir: Vector3 = places.camp_sites[id].dir
+			if dir.angle_to(main.rig.target) * _planet_km() > 2.0:
+				continue
+			var at: Vector3 = main.rig.surface_at(dir)
+			if not main.rig.behind(at) and main.rig.screen_point(at).distance_to(screen) <= 26.0:
+				return {"id": id, "dist": 0.0}
 	var reach := 18.0 if close else 12.0
 	var hit := _nearest_settlement(cam, screen, 56.0)
 	if not hit.is_empty() and float(hit["dist"]) <= reach:
@@ -3315,6 +3335,10 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			lines.append("Hungry now")
 		else:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
+		if close:
+			var living: String = StreetLife.words(main.sim.get_street_readings(PackedInt32Array([int(g["id"])])).get(int(g["id"]), {"condition": 0, "cause": 0, "harvest": false}))
+			if living != "":
+				lines.append(living)
 		if g.has("town_name"):
 			lines.append("District of " + String(g.town_name))
 		if g.get("above_flood", false):

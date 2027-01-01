@@ -325,7 +325,9 @@ TEST_CASE("resources: goods are edited only in Sandbox; sources in both, Chronic
                 }
             }
             INFO("good " << economy::good_name(k));
-            CHECK((sourced || k == economy::kWool));  // wool: from the herds (a wild herd's flock, kept)
+            // wool: from the herds (a wild herd's flock, kept); glasswood: from the glass wood, which is not made
+            // to order; wares: made in workshops from what the land gives.
+            CHECK((sourced || k == economy::kWool || k == economy::kGlasswood || k == economy::kWares));
         }
         const ResourcePlan cp = ch.plan_resource(static_cast<int>(ResourceKind::Soil), -1, true, at, 0);
         const ResourcePlan sp = sb.plan_resource(static_cast<int>(ResourceKind::Soil), -1, true, at, 0);
@@ -470,6 +472,7 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         REQUIRE(ch.society().play.watches.size() == 1);
         CHECK(ch.society().play.watches.front().aim == Aim::Goods);
         CHECK_FALSE(ch.society().play.watches.front().goal.empty());
+        CHECK(ch.society().play.watches.front().goal.find("Starting output was 0 a year") != std::string::npos);
         run_years(ch, 2.5);
         {
             const Watch &w = ch.society().play.watches.front();
@@ -485,6 +488,8 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         const Watch &w = ch.society().play.watches.back();
         INFO("watch state " << int(w.state) << ": " << w.outcome);
         REQUIRE(w.state == kMet);
+        CHECK(w.goal.find("Starting output was ") != std::string::npos);
+        CHECK(w.goal.find(" now.") == std::string::npos);
         CHECK(ch.society().acumen == acumen + modes::kHeldAcumen);
         CHECK(ch.society().play.jump_ready());
         CHECK(jump_qualification(ch.society()).empty());
@@ -1006,7 +1011,7 @@ TEST_CASE("a route's two ends each have a trader speaking of it, from its number
 
 TEST_CASE("Sandbox crosses the shore: the sea floor rises into land, and a coast sunk moves its people") {
     Simulation sb;
-    committed(sb);
+    committed(sb, 7);  // (a people with a village on the coast by its 30th year)
     sb.apply(Command::name_species("Tavi"));
     sb.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Sandbox)));
     run_years(sb, 30.0);
@@ -1240,6 +1245,7 @@ TEST_CASE("an edit is charged once, at the price shown, or refused with the reas
     REQUIRE(p.valid);
     // In their first year nothing has been counted yet: that is not the same as making none.
     CHECK(p.goal.find("No whole year has been counted") != std::string::npos);
+    CHECK(p.goal.find("more than 1 unit") != std::string::npos);
     CHECK(p.caveat.find("Counting starts from nothing") != std::string::npos);
     const auto refused = [&](const Command &c, const char *why) {
         const uint64_t before = sim.state_hash();

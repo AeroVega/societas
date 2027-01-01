@@ -1,0 +1,440 @@
+{
+ "campaign_id": "screen-1",
+ "question": "Can the farming bar and the migration crowding bar, alone or together, give broader early habitation and slower farming, and do the gains on a coarse planet hold on the game's own?",
+ "design_direction": [
+  "Broad habitation of reachable continents should precede widespread farming. Coastal travel and narrow-strait crossings should be viable early; distant ocean islands can remain isolated.",
+  "Mobile bands, recurring seasonal camps, settled subsistence and agricultural villages should form a gradual, understandable progression. Nonagricultural societies should remain viable.",
+  "Cultures should develop differently in response to geography, resources, history and contact. Industrialization after a few thousand years should be exceptional, not inevitable.",
+  "No global unlock gates or artificial deadlines. These are desired emergent outcomes, not permission to change rules."
+ ],
+ "rules_commit": "f489c877114249da36b3b318d2def266ed57e462",
+ "build_commit": "f489c877114249da36b3b318d2def266ed57e462",
+ "world": {
+  "kind": "Earth-like seeded world (use_presets), climate grid two levels coarser than the ground",
+  "player": "none: no powers, no camera, attention set to never",
+  "clock": "top speed; one step of the clock is one year of four seasons",
+  "path": "the ordinary simulation path, with no region turned into an aggregate"
+ },
+ "limits": {
+  "max_runtime_s": 120,
+  "stop_after_s": 110,
+  "max_memory_mb": 1024,
+  "stop_at_memory_mb": 980,
+  "threads": 2
+ },
+ "seeds": {
+  "historical": [
+   1,
+   3,
+   7,
+   9,
+   13,
+   22
+  ]
+ },
+ "arms": [
+  {
+   "name": "control",
+   "purpose": "The game's own rules.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 1.45,
+    "split_crowding": 1.0
+   }
+  },
+  {
+   "name": "f145-m50",
+   "purpose": "A village sows when its fields would feed it 1.45 times; settlers leave at 0.5 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 1.45,
+    "split_crowding": 0.5
+   }
+  },
+  {
+   "name": "f145-m25",
+   "purpose": "A village sows when its fields would feed it 1.45 times; settlers leave at 0.25 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 1.45,
+    "split_crowding": 0.25
+   }
+  },
+  {
+   "name": "f145-m10",
+   "purpose": "A village sows when its fields would feed it 1.45 times; settlers leave at 0.1 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 1.45,
+    "split_crowding": 0.1
+   }
+  },
+  {
+   "name": "f3-m100",
+   "purpose": "A village sows when its fields would feed it 3 times; settlers leave at 1.0 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 3,
+    "split_crowding": 1.0
+   }
+  },
+  {
+   "name": "f3-m50",
+   "purpose": "A village sows when its fields would feed it 3 times; settlers leave at 0.5 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 3,
+    "split_crowding": 0.5
+   }
+  },
+  {
+   "name": "f3-m25",
+   "purpose": "A village sows when its fields would feed it 3 times; settlers leave at 0.25 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 3,
+    "split_crowding": 0.25
+   }
+  },
+  {
+   "name": "f3-m10",
+   "purpose": "A village sows when its fields would feed it 3 times; settlers leave at 0.1 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 3,
+    "split_crowding": 0.1
+   }
+  },
+  {
+   "name": "f6-m100",
+   "purpose": "A village sows when its fields would feed it 6 times; settlers leave at 1.0 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 6,
+    "split_crowding": 1.0
+   }
+  },
+  {
+   "name": "f6-m50",
+   "purpose": "A village sows when its fields would feed it 6 times; settlers leave at 0.5 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 6,
+    "split_crowding": 0.5
+   }
+  },
+  {
+   "name": "f6-m25",
+   "purpose": "A village sows when its fields would feed it 6 times; settlers leave at 0.25 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 6,
+    "split_crowding": 0.25
+   }
+  },
+  {
+   "name": "f6-m10",
+   "purpose": "A village sows when its fields would feed it 6 times; settlers leave at 0.1 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 6,
+    "split_crowding": 0.1
+   }
+  },
+  {
+   "name": "f12-m100",
+   "purpose": "A village sows when its fields would feed it 12 times; settlers leave at 1.0 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 12,
+    "split_crowding": 1.0
+   }
+  },
+  {
+   "name": "f12-m50",
+   "purpose": "A village sows when its fields would feed it 12 times; settlers leave at 0.5 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 12,
+    "split_crowding": 0.5
+   }
+  },
+  {
+   "name": "f12-m25",
+   "purpose": "A village sows when its fields would feed it 12 times; settlers leave at 0.25 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 12,
+    "split_crowding": 0.25
+   }
+  },
+  {
+   "name": "f12-m10",
+   "purpose": "A village sows when its fields would feed it 12 times; settlers leave at 0.1 of full.",
+   "grid_level": 6,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "historical"
+   ],
+   "overrides": {
+    "sow_people": 12,
+    "split_crowding": 0.1
+   }
+  }
+ ],
+ "predeclared": {
+  "when": "Written and committed before any screening job ran and before any override's outcome had been read.",
+  "factors": [
+   {
+    "parameter": "sow_people",
+    "game": "a literal 1.45 in survival.cpp survival_finish, now people::kSowPeople",
+    "values": [
+     1.45,
+     3,
+     6,
+     12
+    ],
+    "means": "A settled village not yet farming sows only if its cell's fields would feed this many times its people, and also more than the wild-food bar, its herds' food, the rain test and the investment roll.",
+    "does_not_move": "living::settle_value's own 1.2 and 1.5 times forage bars, used when choosing where to settle."
+   },
+   {
+    "parameter": "split_crowding",
+    "game": "people::kSplitCrowding = 1.0 (people.h)",
+    "values": [
+     1.0,
+     0.5,
+     0.25,
+     0.1
+    ],
+    "means": "A settled place sends out settlers, a pioneer party or a boat only when its people could work this share of the land it has, or more.",
+    "does_not_move": "yearly_settlements' field take-up, which reads the same constant in the game and stays at 1.0 here: it is not migration. Adopting a value by editing the constant would also move it, so an adoption would have to be that same split in code."
+   }
+  ],
+  "run_order": "Seed by seed (1, 3, 7, 9, 13, 22); within a seed the control first, then the arms as listed. A campaign cut short holds whole comparisons for the seeds it finished.",
+  "thresholds": {
+   "seeds_improved": 5,
+   "of_seeds": 6,
+   "guardrail_seeds": 5,
+   "collapse_population_ratio": 0.25,
+   "never_half_farm": 501,
+   "shortlist_most": 3,
+   "shortlist_least": 2
+  },
+  "primary": [
+   {
+    "id": "half_farm",
+    "says": "Farming spreads later",
+    "from": "history.milestones.half_farm, the year half of all people first live in farming groups; a run that reaches 500 without it counts as 501, and is flagged",
+    "better": "higher",
+    "threshold": 25,
+    "unit": "years"
+   },
+   {
+    "id": "reach_200",
+    "says": "More of the land within early reach is lived in by year 200",
+    "from": "expansion.fixed.ever / expansion.fixed.regions at year 200",
+    "better": "higher",
+    "threshold": 0.02,
+    "unit": "share"
+   },
+   {
+    "id": "reach_500",
+    "says": "And by year 500",
+    "from": "expansion.fixed.ever / expansion.fixed.regions at year 500",
+    "better": "higher",
+    "threshold": 0.02,
+    "unit": "share"
+   }
+  ],
+  "secondary": "Reported for every arm and seed, and used in no rule: first farming and the years a tenth and nine tenths farm; people in bands, camps, settled places that do not farm, and farming groups at 100, 200 and 500; regions lived in by the half-farming year; the frontier held now and ever opened; regions and landmasses inhabited anywhere; the farthest group; peoples and how unlike they are; settlement sizes; hunger, births, deaths, the worst yearly fall, water; where food stops; processor time and memory.",
+  "guardrails": [
+   {
+    "id": "horizon",
+    "says": "The run reaches year 500",
+    "rule": "measured_years >= 500"
+   },
+   {
+    "id": "population",
+    "says": "Population at 500 is at least half the control's",
+    "rule": "ratio >= 0.5"
+   },
+   {
+    "id": "hunger",
+    "says": "The share hungry, averaged over the samples from year 100, is at most 0.05 above the control's",
+    "rule": "difference <= 0.05"
+   },
+   {
+    "id": "worst_fall",
+    "says": "The worst single year's loss is at most 0.15 of everyone above the control's",
+    "rule": "difference <= 0.15"
+   },
+   {
+    "id": "cost",
+    "says": "Processor time is at most twice the control's",
+    "rule": "ratio <= 2"
+   }
+  ],
+  "judging": {
+   "pairs": "Each arm against the control of the same seed, resolution and platform. Never across either.",
+   "improves": "The median paired difference is in the desired direction and at least the threshold, and at least 5 of 6 seeds are strictly better.",
+   "worsens": "The median paired difference is the other way by at least the threshold.",
+   "guardrails": "At least 5 of 6 seeds pass all of them, and no seed ends below a quarter of its control's people.",
+   "promising": "Improves at least one primary measure, worsens none, and passes the guardrails.",
+   "same_configuration": "Arms whose final state hashes equal each other's on every seed are one configuration, named by the arm nearest the control.",
+   "nearness": "Fewer factors changed, then the smaller ratio to the game's value.",
+   "shortlist": "From the promising configurations: the largest median half_farm delay, then the largest median reach_500 gain, then the largest median reach_200 gain, each taken only if not already listed and only if it improves that measure; ties go to the nearer. Then, to three, the others that are promising in the order of reach_500, reach_200, half_farm, but never more than three.",
+   "fill": "With fewer than two promising, fill to two from the configurations that pass the guardrails and are not the control, ordered by median reach_500, reach_200, half_farm delay; each is labelled exploratory: it did not meet the rule.",
+   "contrast": "One weaker configuration goes through with them: of the distinct configurations neither shortlisted nor the control, the smallest median reach_500 gain (ties: reach_200, then the nearer). If every arm repeats the control, sow_people 12 with split_crowding 1.0."
+  },
+  "stage_a": {
+   "says": "The shortlist, the contrast and the control on the 24 other baseline seeds, Tachi, Level 6, year 500",
+   "seeds": {
+    "from": 101,
+    "count": 24
+   }
+  },
+  "stage_b": {
+   "says": "The same configurations on Laconia, Level 6, year 500, each against Laconia's own control",
+   "seeds": [
+    1,
+    3,
+    7,
+    9,
+    13,
+    22
+   ]
+  },
+  "graduation": "A shortlisted configuration goes to Level 8 if it passes the guardrails on at least 80% of stage A's seeds and 5 of 6 in stage B, and for at least one primary measure that moved the desired way by at least the threshold in the screen: stage A's median paired difference has the same sign, at least half the screen's size, and at least 16 of 24 seeds better; and stage B's has the same sign, at least half the size, and at least 4 of 6 better. If none does, there is no stage C.",
+  "stage_c": {
+   "says": "Each graduate, the contrast and the control on Laconia, Level 8 (the game's own planet), year 500",
+   "seeds": [
+    1,
+    3,
+    7,
+    9,
+    13,
+    22
+   ],
+   "transfers": "For a measure it graduated on: the Level 8 median paired difference has the same sign, at least half the screen's size, and at least 4 of 6 seeds are better; and the guardrails pass on 5 of 6. The order of the configurations by median difference is reported beside the Level 6 order.",
+   "limits": {
+    "max_runtime_s": 900,
+    "stop_after_s": 840,
+    "max_memory_mb": 4096,
+    "stop_at_memory_mb": 4000,
+    "threads": 2
+   }
+  },
+  "not_looked_at": "Seeds 2001 to 2012.",
+  "expectations": [
+   "The farming bar may change nothing at Level 6: a cell there is about 12,000 km2 and its fields can feed far more than 12 times a village, and the wild-food bar beside it (0.7 of the forage) is already higher. Every unit records the margin at each village's first sowing, and arms that repeat the control's state hashes are reported as such.",
+   "Baseline-1's Level 6 worlds reach half farming by year 2 on all six seeds, so a delay is measured from there.",
+   "Crowding is a village's work over its cell's land, so the same split bar asks far more people of a Level 6 cell than of a Level 8 one. This is a risk to transfer."
+  ],
+  "known_before_declaring": [
+   "Baseline-1's results, including every Level 6 control history.",
+   "While the override tests were written: split_crowding 0.1 changes the state hash of seed 1 at Level 6 by year 250, and not that of seed 13 by year 150. No outcome figure of any override run was read.",
+   "On made-up land, the native tests show both rules bite when their condition is reached."
+  ]
+ },
+ "control_reference": {
+  "campaign": "baseline-1",
+  "manifest_sha256": "3b64c3f5c8ff75dc475078f8bd1d6ff758d16c8c872bf63b9b8415fa4b60bcac",
+  "arm": "screen",
+  "rules_commit": "8ef1f565514090423eff8b52af7f9842068e7e8b",
+  "says": "On Tachi, each control's state hashes at years 50 to 500 must equal baseline-1's Level 6 run of the same seed: the unchanged rules give the same history. A difference stops the analysis."
+ },
+ "targets": [],
+ "earlier_evidence": {
+  "what": "Baseline-1's Level 6 and Level 8 runs of the same seeds, on the Phase 8 rules.",
+  "source": "docs/sprints/research-baseline.md"
+ },
+ "stop_rules": [
+  "thermal stop",
+  "guard refusal",
+  "lost or busy worker",
+  "any failure but a unit's own time or memory limit",
+  "a result that does not check out",
+  "another runner file than the declared one"
+ ],
+ "notes": [
+  "No target range is used or approved: the baseline report's ranges stay proposed.",
+  "No score weighs one measure against another. The rules above pick what to look at again, not what to adopt.",
+  "Nothing here changes a game default."
+ ]
+}

@@ -33,6 +33,20 @@ Invoke-Stage "1. Source and repository hygiene" {
     }
     Write-Host "  ok    sim/core does not include Godot or bindings headers ($($coreFiles.Count) files checked)"
 
+    # Avoid non-trivially destructible thread_local objects in sim/core and sim/bindings:
+    # under MinGW toolchains with emulated TLS (emutls, as on GitHub's Windows runners),
+    # winpthreads frees the emutls block before DLL_THREAD_DETACH runs tls_atexit.c,
+    # triggering STATUS_HEAP_CORRUPTION (0xC0000374) on thread exit. Use societas::ThreadScratch<T>.
+    $simFiles = Get-ChildItem (Join-Path $root "sim\core"), (Join-Path $root "sim\bindings") -Recurse -File -Include *.h,*.hpp,*.c,*.cpp |
+        Where-Object { $_.Name -ne "thread_scratch.cpp" }
+    $tlsLines = $simFiles | Select-String -Pattern '\bthread_local\b' |
+        Where-Object { $_.Line -notmatch '^\s*//' -and $_.Line -notmatch '\bthread_local\s+(const\s+)?(bool|char|int|uint\d+_t|int\d+_t|size_t|float|double|void\s*\*|[\w:]+\s*\*|std::array<)' }
+    if ($tlsLines) {
+        $tlsLines | ForEach-Object { Write-Host "  FAIL  $($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+        throw "use societas::ThreadScratch<T> instead of non-trivial thread_local in sim/core and sim/bindings"
+    }
+    Write-Host "  ok    sim/core and sim/bindings have no non-trivial thread_local objects ($($simFiles.Count) files checked)"
+
     # Ensure no generated build outputs or intermediates are tracked in git.
     Push-Location $root
     try {
@@ -60,10 +74,20 @@ Invoke-Stage "1. Source and repository hygiene" {
     }
     Write-Host "  ok    views query the camera in planet space ($($viewFiles.Count) scripts checked)"
 
+    # A scroll list built bare shows and hides its bar by rewrapping its own text, which can loop
+    # until the game dies (ShellTheme.scroller).
+    $bare = $viewFiles | Where-Object { $_.Name -ne "shell_theme.gd" } | Select-String -Pattern 'ScrollContainer\.new\('
+    if ($bare) {
+        $bare | ForEach-Object { Write-Host "  FAIL  $($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+        throw "build scroll lists with ShellTheme.scroller()"
+    }
+    Write-Host "  ok    every scroll list keeps room for its bar"
+
     # Ensure Git LFS binary fixtures and templates are materialized, not pointer stubs.
     $lfsFiles = @()
     $lfsFiles += Get-ChildItem (Join-Path $root "game\assets\templates\*.png") -File
     $lfsFiles += Get-ChildItem (Join-Path $root "sim\tests\data\*.societas") -File
+    $lfsFiles += Get-ChildItem (Join-Path $root "game\assets\terrain\*.bin") -File
     if ($lfsFiles.Count -eq 0) {
         throw "expected Git LFS template or fixture files were not found"
     }

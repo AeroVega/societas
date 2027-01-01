@@ -250,8 +250,8 @@ TEST_CASE("a people whose bands become villages learns its first practice no ear
             if (village && std::find(villages.begin(), villages.end(), g.id) == villages.end()) villages.push_back(g.id);
             if (first_village < 0.0 && village) first_village = s.season_start_years;
             // A group that has never been a village knows no practice.
-            if (std::find(villages.begin(), villages.end(), g.id) == villages.end()) CHECK(g.culture.known == 0u);
-            if (first_practice < 0.0 && g.culture.known != 0u) first_practice = s.season_start_years;
+            if (std::find(villages.begin(), villages.end(), g.id) == villages.end()) CHECK(g.culture.known.none());
+            if (first_practice < 0.0 && g.culture.known.any()) first_practice = s.season_start_years;
         }
     }
     MESSAGE("first village y" << first_village << ", first practice y" << first_practice);
@@ -277,7 +277,7 @@ TEST_CASE("a band with every reason to raise palisades learns nothing until it i
         s.season_start_years += 1.0;
     };
     for (int y = 0; y < 5; ++y) year();
-    CHECK(s.groups.front().culture.known == 0u);
+    CHECK(s.groups.front().culture.known.none());
     CHECK(s.groups.front().culture.use[culture::kPalisades] == 0.0f);
     CHECK(s.groups.front().culture.work[culture::kPalisades] == 0.0f);
     s.groups.front().survival.home = Home::Village;

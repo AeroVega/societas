@@ -502,7 +502,7 @@ double settle_value(const Society &s, SocietyWorld &world, const Group &g, int c
     w = Way::Foraging;
     const double water = y.forage_water * (1.0 + culture::kWeirFish * g.culture.use[culture::kWeirs]);
     const double wild = (y.forage - y.forage_water) * (1.0 + culture::kTendedFood * g.culture.use[culture::kTendedWild]);
-    const double forage = g.way == Way::Foraging ? water + wild : y.forage;
+    const double forage = g.way == Way::Foraging ? water + wild + detail::garden_food(y, g) : y.forage;
     // Phase 3: farming and herding are local (what this group knows or holds), not a global world flag.
     const bool can_farm = knows_farming(g);
     const bool can_herd = knows_herding(g);
@@ -512,9 +512,13 @@ double settle_value(const Society &s, SocietyWorld &world, const Group &g, int c
     const double farm = can_farm && (bits & kFood)
                             ? y.fields * best_factor(world, bits, cell, 0, &g) + y.floodplain * best_factor(world, bits, cell, 1, &g) + gather
                             : 0.0;
-    const double herd = can_herd && (bits & kAnimals) ? y.herd * best_factor(world, bits, cell, 2, &g) + gather : 0.0;
-    // Foragers who thrive on weirs or tended wild land stay with their way unless fields clearly beat it.
-    const double farm_bar = g.way == Way::Foraging && (g.culture.uses(culture::kWeirs) || g.culture.uses(culture::kTendedWild)) ? 1.5 : 1.2;
+    const double milk = 1.0 + culture::kMilk * g.culture.use[culture::kMilkFelt];
+    const double herd = can_herd && (bits & kAnimals) ? y.herd * best_factor(world, bits, cell, 2, &g) * milk + gather : 0.0;
+    // Foragers who thrive on weirs, tended wild land, gardens or smoked stores stay with their way unless fields
+    // clearly beat it.
+    const double farm_bar = g.way == Way::Foraging && (g.culture.uses(culture::kWeirs) || g.culture.uses(culture::kTendedWild) ||
+                                                       g.culture.uses(culture::kGardens) || g.culture.uses(culture::kSmokeHouses))
+                                ? 1.5 : 1.2;
     if (farm > farm_bar * forage && farm >= herd) {
         w = Way::Farming;
         return farm;
@@ -1162,7 +1166,8 @@ void yearly_sickness(Ctx &x) {
         const int k = struck[j].kind;
         if ((g.ills >> k) & 1u) struck[j].ago = g.ill_ago[living::herd_slot(k)];
         const double share = std::min(living::kSickMaxShare, (living::exposed(g, k) ? living::kSickKeeper : living::kSickStranger) *
-                                                                 plague_crowding(g) * living::unguarded(g, k));
+                                                                 plague_crowding(g) * living::unguarded(g, k) *
+                                                                 (1.0 - 0.25 * g.culture.use[culture::kTending]));
         const double d = std::clamp(g.population * share, 0.0, std::max(0.0, g.population - people::kMinGroup));
         g.population -= d;
         lose_people(s, g, d, 0.0);

@@ -12,6 +12,7 @@
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/variant/packed_color_array.hpp>
 
+#include "societas/sim/carved.h"
 #include "societas/sim/economy.h"
 #include "societas/sim/flow_lines.h"
 #include "societas/sim/living.h"
@@ -351,10 +352,7 @@ PackedFloat32Array SimCore::drawn_heights(const PackedVector3Array &directions) 
             w[i] = 0.0f;
             if (!pointing(from[i])) continue;
             const core::Vec3 p = core::normalize(to_core(from[i]));
-            int ids[3];
-            double weights[3];
-            core::cell_weights(*s.grid, p, ids, weights);
-            const core::DrawnLand::Ground g = land.at(p, ids, weights);
+            const core::DrawnLand::Ground g = land.at(p);
             const double above = std::max(g.height_m, g.surface_m) - s.params.ocean_level_m;
             w[i] = static_cast<float>(g.shore_km > 0.0 ? std::min(g.height_m - s.params.ocean_level_m, 0.0) : std::max(above, 0.0));
         }
@@ -475,89 +473,187 @@ Ref<Image> SimCore::marks_image() const {
     return image;
 }
 
-// The small relief as six pictures, one for each face of the cube-sphere,
-// kChart texels along with kChartRim of them past each edge: metres in half
-// floats. The globe draws craters and valleys from it above the height where
-// streamed terrain takes over. Returns the faces that changed since the last
-// call (all six the first time), or nothing.
+// The whole planet's ground without its relief as six pairs of pictures, one for each face of the
+// cube-sphere, kChart texels along with kChartRim of them past each edge (DrawnLand::broad). "ground", in
+// half floats: the land's height and the sea's depth in metres, how far off the sea's shore is in km (above 0
+// in the sea) and the relief's strength. "water", in bytes: the same distance for lakes, and the share of
+// salt pan. From high up the shaders draw every coast, lake and slope from them, pixel by pixel. Returns
+// the faces that changed since the last call (all six the first time), or nothing.
 Array SimCore::relief_chart() {
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
     Array out;
-    const std::shared_ptr<const core::FineRelief> now = snap->has_planet ? snap->fine : nullptr;
+    if (!s.has_planet || !s.grid || s.elevation.empty()) return out;
+    const std::shared_ptr<const core::FineRelief> now = s.fine;
     const core::FineRelief none;
     const core::FineRelief &next = now ? *now : none;
-    if (chart_faces_[0].is_valid() && (chart_of_ ? chart_of_->serial() : 0) == next.serial()) return out;
+    const double sea = s.params.ocean_level_m, radius = s.params.radius_km;
     const bool first = chart_faces_[0].is_null();
-    if (first && next.empty()) return out;
+    const uint64_t water_key = s.lake_water ? s.lake_water->key : 0;
+    if (first) {
+        for (auto &face : chart_faces_) face = Image::create_empty(kChart, kChart, false, Image::FORMAT_RGBAH);
+        for (auto &face : chart_waters_) face = Image::create_empty(kChart, kChart, false, Image::FORMAT_RG8);
+    }
+    bool all = first || sea != chart_sea_ || radius != chart_radius_ || chart_ground_.size() != s.elevation.size() ||
+               (water_key != 0) != (chart_water_key_ != 0);
     constexpr int kInner = kChart - 2 * kChartRim;
-    if (first)
-        for (auto &face : chart_faces_) face = Image::create_empty(kChart, kChart, false, Image::FORMAT_RH);
-    const std::vector<core::FineRelief::Patch> patches = core::FineRelief::changed_patches(chart_of_ ? *chart_of_ : none, next);
-    // The texels a changed tile reaches: its own, one lattice step around it,
-    // and past an edge the neighbouring faces' rims.
-    std::array<std::vector<uint8_t>, 6> dirty;
     constexpr int kBlock = 8, kBlocks = kChart / kBlock;
+    std::array<std::vector<uint8_t>, 6> dirty;
     for (auto &f : dirty) f.assign(static_cast<size_t>(kBlocks) * kBlocks, 0);
-    auto touch = [&](int face, double u, double v) {
-        const int x = static_cast<int>((u + 1.0) * 0.5 * kInner) + kChartRim, y = static_cast<int>((v + 1.0) * 0.5 * kInner) + kChartRim;
-        for (int j = (y - 2) / kBlock; j <= (y + 2) / kBlock; ++j)
-            for (int i = (x - 2) / kBlock; i <= (x + 2) / kBlock; ++i)
-                if (i >= 0 && j >= 0 && i < kBlocks && j < kBlocks) dirty[static_cast<size_t>(face)][static_cast<size_t>(j) * kBlocks + i] = 1;
+    // Marks the blocks within `reach` texels of a place, on every face whose picture or rim shows it.
+    auto touch = [&](const core::Vec3 &dir, int reach) {
+        for (int f = 0; f < 6; ++f) {
+            const core::Vec3 axis = core::cube_face_dir(f, 0.0, 0.0);
+            const double d = core::dot(axis, dir);
+            if (d < 0.5) continue;
+            const core::Vec3 ax = core::cube_face_dir(f, 0.5, 0.0), ay = core::cube_face_dir(f, 0.0, 0.5);
+            const core::Vec3 ex = core::normalize(ax - axis * core::dot(ax, axis)), ey = core::normalize(ay - axis * core::dot(ay, axis));
+            const double u = std::atan(core::dot(ex, dir) / d) * 4.0 / core::kPi, v = std::atan(core::dot(ey, dir) / d) * 4.0 / core::kPi;
+            const int x = static_cast<int>(std::floor((u + 1.0) * 0.5 * kInner)) + kChartRim, y = static_cast<int>(std::floor((v + 1.0) * 0.5 * kInner)) + kChartRim;
+            if (x + reach < 0 || y + reach < 0 || x - reach >= kChart || y - reach >= kChart) continue;
+            for (int j = std::max(0, y - reach) / kBlock; j <= std::min(kChart - 1, y + reach) / kBlock; ++j)
+                for (int i = std::max(0, x - reach) / kBlock; i <= std::min(kChart - 1, x + reach) / kBlock; ++i)
+                    dirty[static_cast<size_t>(f)][static_cast<size_t>(j) * kBlocks + i] = 1;
+        }
     };
-    constexpr double kSpan = 2.0 * core::FineTile::kSide / core::FineRelief::kLattice;
-    for (const auto &p : patches)
-        for (int j = 0; j <= 4; ++j)
-            for (int i = 0; i <= 4; ++i) {
-                const double u = -1.0 + kSpan * (p.tx + i / 4.0), v = -1.0 + kSpan * (p.ty + j / 4.0);
-                touch(p.face, u, v);
-                if (std::fabs(u) < 0.98 && std::fabs(v) < 0.98) continue;
-                // Near an edge the other faces' rims show this ground too.
-                const core::Vec3 dir = core::cube_face_dir(p.face, std::clamp(u, -1.0, 1.0), std::clamp(v, -1.0, 1.0));
-                for (int f = 0; f < 6; ++f) {
-                    if (f == p.face) continue;
-                    const core::Vec3 axis = core::cube_face_dir(f, 0.0, 0.0);
-                    if (core::dot(axis, dir) < 0.55) continue;
-                    // The face's own coordinates carried past its edge.
-                    const core::Vec3 ax = core::cube_face_dir(f, 0.5, 0.0), ay = core::cube_face_dir(f, 0.0, 0.5);
-                    const core::Vec3 ex = core::normalize(ax - axis * core::dot(ax, axis)), ey = core::normalize(ay - axis * core::dot(ay, axis));
-                    const double d = core::dot(axis, dir);
-                    touch(f, std::atan(core::dot(ex, dir) / d) * 4.0 / core::kPi, std::atan(core::dot(ey, dir) / d) * 4.0 / core::kPi);
-                }
+    if (!all) {
+        // Cells that moved enough to see, or changed between land, sea and lake.
+        std::vector<int> moved;
+        const auto *lakes = s.lake_water.get();
+        for (size_t c = 0; c < s.elevation.size(); ++c) {
+            const float a = chart_ground_[c], b = s.elevation[c];
+            const uint8_t kind = lakes && c < lakes->kind.size() ? lakes->kind[c] : 0;
+            if (std::fabs(a - b) > 6.0f + 0.004f * std::fabs(b) || (a > sea) != (b > sea) || kind != chart_kinds_[c]) moved.push_back(static_cast<int>(c));
+        }
+        if (moved.size() > s.elevation.size() / 6) {
+            all = true;
+        } else {
+            const int reach = static_cast<int>(std::ceil(2.6 * core::cell_spacing_km(*s.grid, radius) / (radius * 0.5 * core::kPi / kInner)));
+            for (int c : moved) {
+                touch(s.grid->center(c), reach);
+                chart_ground_[static_cast<size_t>(c)] = s.elevation[static_cast<size_t>(c)];
+                chart_kinds_[static_cast<size_t>(c)] = lakes && static_cast<size_t>(c) < lakes->kind.size() ? lakes->kind[static_cast<size_t>(c)] : 0;
             }
+            if ((chart_of_ ? chart_of_->serial() : 0) != next.serial()) {
+                constexpr double kSpan = 2.0 * core::FineTile::kSide / core::FineRelief::kLattice;
+                for (const auto &p : core::FineRelief::changed_patches(chart_of_ ? *chart_of_ : none, next))
+                    touch(core::cube_face_dir(p.face, std::clamp(-1.0 + kSpan * (p.tx + 0.5), -1.0, 1.0), std::clamp(-1.0 + kSpan * (p.ty + 0.5), -1.0, 1.0)), 9);
+            }
+        }
+    }
+    if (all) {
+        for (auto &f : dirty) std::fill(f.begin(), f.end(), uint8_t{1});
+        chart_ground_ = s.elevation;
+        chart_kinds_.assign(s.elevation.size(), 0);
+        if (s.lake_water) std::copy_n(s.lake_water->kind.begin(), std::min(s.lake_water->kind.size(), chart_kinds_.size()), chart_kinds_.begin());
+    }
+    chart_of_ = now;
+    chart_sea_ = sea;
+    chart_radius_ = radius;
+    chart_water_key_ = water_key;
+    const core::DrawnLand land = drawn_land(s, nullptr);
+    std::array<double, kChart> tan_uv;
+    for (int i = 0; i < kChart; ++i)
+        tan_uv[static_cast<size_t>(i)] = std::tan((-1.0 + 2.0 * (i - kChartRim + 0.5) / kInner) * (core::kPi * 0.25));
     for (int f = 0; f < 6; ++f) {
         std::vector<int> blocks;
         for (int b = 0; b < kBlocks * kBlocks; ++b)
             if (dirty[static_cast<size_t>(f)][static_cast<size_t>(b)]) blocks.push_back(b);
-        if (blocks.empty() && !first) continue;
+        if (blocks.empty()) continue;
         auto *p = reinterpret_cast<uint16_t *>(chart_faces_[static_cast<size_t>(f)]->ptrw());
-        core::parallel_for(static_cast<int>(blocks.size()), core::parallel_threads(), [&](int begin, int end) {
+        uint8_t *q = chart_waters_[static_cast<size_t>(f)]->ptrw();
+        core::parallel_for(static_cast<int>(blocks.size()), 4 * core::parallel_threads(), [&](int begin, int end) {
+            core::DrawnLand::BroadCursor cursor = core::DrawnLand::broad_cursor();
             for (int n = begin; n < end; ++n) {
                 const int bx = blocks[static_cast<size_t>(n)] % kBlocks, by = blocks[static_cast<size_t>(n)] / kBlocks;
-                for (int y = by * kBlock; y < (by + 1) * kBlock; ++y)
+                for (int y = by * kBlock; y < (by + 1) * kBlock; ++y) {
+                    const double b = tan_uv[static_cast<size_t>(y)];
                     for (int x = bx * kBlock; x < (bx + 1) * kBlock; ++x) {
-                        double sum = 0.0;
-                        for (int k = 0; k < 4; ++k) {
-                            const double u = -1.0 + 2.0 * (x - kChartRim + (k % 2 ? 0.75 : 0.25)) / kInner;
-                            const double v = -1.0 + 2.0 * (y - kChartRim + (k / 2 ? 0.75 : 0.25)) / kInner;
-                            sum += next.height_m(core::cube_face_dir(f, u, v));
+                        const double a = tan_uv[static_cast<size_t>(x)];
+                        core::Vec3 dir;
+                        switch (f) {
+                            case 0: dir = {1.0, a, b}; break;
+                            case 1: dir = {-1.0, -a, b}; break;
+                            case 2: dir = {-a, 1.0, b}; break;
+                            case 3: dir = {a, -1.0, b}; break;
+                            case 4: dir = {a, b, 1.0}; break;
+                            default: dir = {a, -b, -1.0}; break;
                         }
-                        p[y * kChart + x] = core::float_to_half(static_cast<float>(sum * 0.25));
+                        const core::DrawnLand::Broad g = land.broad(core::normalize(dir), cursor);
+                        uint16_t *t = p + 4 * (y * kChart + x);
+                        t[0] = core::float_to_half(static_cast<float>(g.land_m));
+                        t[1] = core::float_to_half(static_cast<float>(std::clamp(g.shore_km, -60.0, 60.0)));
+                        t[2] = core::float_to_half(static_cast<float>(g.depth_m));
+                        t[3] = core::float_to_half(static_cast<float>(g.rough));
+                        uint8_t *k = q + 2 * (y * kChart + x);
+                        k[0] = static_cast<uint8_t>(127.5 + 127.5 * std::clamp(g.lake_km / 14.0, -1.0, 1.0) + 0.5);
+                        k[1] = static_cast<uint8_t>(255.0 * std::clamp(g.pan, 0.0, 1.0) + 0.5);
                     }
+                }
             }
-        }, 16);
+        }, 4);
         Dictionary e;
         e["face"] = f;
         e["image"] = chart_faces_[static_cast<size_t>(f)];
+        e["water"] = chart_waters_[static_cast<size_t>(f)];
         out.push_back(e);
     }
-    chart_of_ = now;
+    return out;
+}
+
+// The sheet of worn country as the shaders read it, in half floats: its height, how that changes along x and
+// along y for each time the sheet's width, and how near a crest it is (WornLand).
+Ref<Image> SimCore::worn_land_image() {
+    const core::WornLand *w = core::WornLand::in_use();
+    if (!w) return Ref<Image>();
+    const int n = w->side, mask = n - 1;
+    Ref<Image> image = Image::create_empty(n, n, false, Image::FORMAT_RGBAH);
+    auto *p = reinterpret_cast<uint16_t *>(image->ptrw());
+    core::parallel_for(n, core::parallel_threads(), [&](int begin, int end) {
+        for (int y = begin; y < end; ++y)
+            for (int x = 0; x < n; ++x) {
+                const auto h = [&](int i, int j) { return w->height[static_cast<size_t>((y + j) & mask) * n + ((x + i) & mask)]; };
+                uint16_t *t = p + 4 * (static_cast<size_t>(y) * n + x);
+                t[0] = core::float_to_half(h(0, 0));
+                t[1] = core::float_to_half((h(1, 0) - h(-1, 0)) * 0.5f * n);
+                t[2] = core::float_to_half((h(0, 1) - h(0, -1)) * 0.5f * n);
+                t[3] = core::float_to_half(w->ridge[static_cast<size_t>(y) * n + x]);
+            }
+    }, 4);
+    image->generate_mipmaps();
+    return image;
+}
+
+// A block of the land painter's smooth noise and its slope, which joins itself on every side.
+TypedArray<Image> SimCore::paint_noise_slices() {
+    constexpr int kSide = 128, kCells = 24;
+    TypedArray<Image> out;
+    out.resize(kSide);
+    std::vector<uint16_t *> slices(kSide);
+    for (int z = 0; z < kSide; ++z) {
+        Ref<Image> image = Image::create_empty(kSide, kSide, false, Image::FORMAT_RGBAH);
+        slices[z] = reinterpret_cast<uint16_t *>(image->ptrw());
+        out[z] = image;
+    }
+    core::parallel_for(kSide, core::parallel_threads(), [&](int begin, int end) {
+        for (int z = begin; z < end; ++z)
+            for (int y = 0; y < kSide; ++y)
+                for (int x = 0; x < kSide; ++x) {
+                    constexpr double k = static_cast<double>(kCells) / kSide;
+                    const std::array<double, 4> n = core::joined_noise({(x + 0.5) * k, (y + 0.5) * k, (z + 0.5) * k}, kCells);
+                    uint16_t *t = slices[z] + 4 * (static_cast<size_t>(y) * kSide + x);
+                    for (int i = 0; i < 4; ++i) t[i] = core::float_to_half(static_cast<float>(n[i]));
+                }
+    }, 2);
     return out;
 }
 
 // Forgets the pictures, so the next call to relief_chart gives all six.
 void SimCore::forget_relief_chart() {
     chart_of_.reset();
+    chart_ground_.clear();
     for (auto &face : chart_faces_) face.unref();
+    for (auto &face : chart_waters_) face.unref();
 }
 
 // --- Streamed terrain over changing ground -------------------------------------

@@ -2,6 +2,8 @@
 
 Proposed future sprint. The [December 27 playtest plan](december-27-playtest-plan.md) remains the current priority. Follow the [shared sprint direction](README.md#shared-direction-for-future-sprints).
 
+The [original fun audit and expanded playtest direction](../reviews/fun-audit-2026-12-28.md) preserve the evidence behind this work and the goal of a continuous early Chronicles slice.
+
 ## The decision
 
 For years you have brought rain to a dry valley. More families live there now. Their stores look healthy, but the next ordinary harvest may fall short. Downwind, another community has already lost food. Do you renew the rain, turn the wind or let the valley adjust?

@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -16,7 +17,10 @@
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
+#include "societas/sim/street_life.h"
+#include "societas/sim/carved.h"
 #include "societas/sim/globe_mesh.h"
 #include "societas/sim/knowledge.h"
 #include "societas/sim/ledger.h"
@@ -152,9 +156,12 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
     if (g.survival.cache_cell >= 0 && g.survival.cache_cell < cells)
         e[K.cache_direction] = to_godot(s.grid->center(g.survival.cache_cell));
     {
-        int32_t shown = 0, held = 0;
-        for (int k = 0; k < core::culture::kPractices; ++k)
-            if (g.culture.use[k] >= core::culture::kShown) shown |= 1 << k;
+        // The view's mask of practices that have a look of their own: a GDScript int holds the first 63,
+        // and every one a view reads is among them (the loop's bound).
+        int64_t shown = 0;
+        int32_t held = 0;
+        for (int k = 0; k < std::min(core::culture::kPractices, 63); ++k)
+            if (g.culture.use[k] >= core::culture::kShown) shown |= int64_t{1} << k;
         const core::People *gp = so.people_of(g.people);
         if (gp)
             for (int b = 0; b < core::culture::kBeliefs; ++b)
@@ -164,9 +171,10 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
         e[K.council] = gp && gp->culture.coordination >= core::culture::kEldersFrom;
         e["sailing"] = gp && gp->sail_since >= 0.0;
         e[K.practices] = shown;
-        e[K.stone] = static_cast<int64_t>(g.culture.stone);
+        e[K.stone] = g.culture.stone.any() ? 1 : 0;
+        e["civics"] = static_cast<int64_t>(core::civic::seen(g, s.era_years) | core::industry::seen(g));
         e[K.beliefs] = held;
-        e[K.polity] = gp ? static_cast<int>(gp->culture.polity) : 0;
+        e[K.polity] = !gp ? 0 : gp->culture.polity == core::culture::Polity::League ? 1 : static_cast<int>(gp->culture.polity);
         e[K.seat] = gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id;
     }
     return e;
@@ -332,6 +340,10 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("beasts_everywhere"), &SimCore::beasts_everywhere);
     ClassDB::bind_method(D_METHOD("keep_clear", "centres", "radii_km"), &SimCore::keep_clear);
     ClassDB::bind_method(D_METHOD("place_beast", "kind", "direction"), &SimCore::place_beast);
+    ClassDB::bind_method(D_METHOD("wonder_key"), &SimCore::wonder_key);
+    ClassDB::bind_method(D_METHOD("wonder_maps", "size"), &SimCore::wonder_maps);
+    ClassDB::bind_method(D_METHOD("wonder_flood", "direction"), &SimCore::wonder_flood);
+    ClassDB::bind_method(D_METHOD("wonder_ties"), &SimCore::wonder_ties);
     ClassDB::bind_static_method("SimCore", D_METHOD("beast_kinds"), &SimCore::beast_kinds);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
     ClassDB::bind_method(D_METHOD("release_hold"), &SimCore::release_hold);
@@ -355,6 +367,14 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_frame_state"), &SimCore::get_frame_state);
     ClassDB::bind_method(D_METHOD("get_groups"), &SimCore::get_groups);
     ClassDB::bind_method(D_METHOD("get_group", "id"), &SimCore::get_group);
+    ClassDB::bind_method(D_METHOD("get_group_exposure", "id"), &SimCore::get_group_exposure);
+    ClassDB::bind_method(D_METHOD("get_street_readings", "ids"), &SimCore::get_street_readings);
+    ClassDB::bind_method(D_METHOD("set_street_folk", "site", "ground_r", "routes", "actors", "now", "at_once"),
+                         &SimCore::set_street_folk);
+    ClassDB::bind_method(D_METHOD("step_street_folk", "mesh", "now", "planet_km", "biome", "eye", "planes", "turn_margin",
+                                  "anchor"),
+                         &SimCore::step_street_folk);
+    ClassDB::bind_method(D_METHOD("street_folk_at", "now"), &SimCore::street_folk_at);
     ClassDB::bind_method(D_METHOD("get_trouble_groups"), &SimCore::get_trouble_groups);
     ClassDB::bind_method(D_METHOD("get_drifting_groups"), &SimCore::get_drifting_groups);
     ClassDB::bind_method(D_METHOD("get_land_use"), &SimCore::get_land_use);
@@ -417,6 +437,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("roads_laid"), &SimCore::roads_laid);
     ClassDB::bind_method(D_METHOD("get_crossing_places", "focus", "reach_km"), &SimCore::get_crossing_places);
     ClassDB::bind_method(D_METHOD("get_trade_road_edges"), &SimCore::get_trade_road_edges);
+    ClassDB::bind_method(D_METHOD("get_industry_lines"), &SimCore::get_industry_lines);
     ClassDB::bind_method(D_METHOD("build_territory_meshes", "center", "radius_km", "exaggeration", "detail", "lift",
                                   "cache_key", "palette", "outline_width_km"),
                          &SimCore::build_territory_meshes);
@@ -513,6 +534,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("marks_image"), &SimCore::marks_image);
     ClassDB::bind_method(D_METHOD("relief_chart"), &SimCore::relief_chart);
     ClassDB::bind_method(D_METHOD("forget_relief_chart"), &SimCore::forget_relief_chart);
+    ClassDB::bind_method(D_METHOD("worn_land_image"), &SimCore::worn_land_image);
+    ClassDB::bind_static_method("SimCore", D_METHOD("paint_noise_slices"), &SimCore::paint_noise_slices);
     ClassDB::bind_method(D_METHOD("tile_revisions", "keys"), &SimCore::tile_revisions);
     ClassDB::bind_method(D_METHOD("flow_lines", "kind", "spacing_km", "height"), &SimCore::flow_lines);
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
@@ -585,6 +608,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("generation_jump", "start", "years"), &SimCore::generation_jump, DEFVAL(0.0));
     ClassDB::bind_method(D_METHOD("jump_progress"), &SimCore::jump_progress);
     ClassDB::bind_method(D_METHOD("resource_site", "direction", "rings"), &SimCore::resource_site);
+    ClassDB::bind_method(D_METHOD("get_salt_reading", "group"), &SimCore::get_salt_reading);
     ClassDB::bind_method(D_METHOD("route_story", "a", "b"), &SimCore::route_story);
     ClassDB::bind_method(D_METHOD("plan_resource", "kind", "good", "add", "direction", "rings", "amount", "group"),
                          &SimCore::plan_resource);
@@ -679,8 +703,8 @@ void SimCore::_bind_methods() {
                          &SimCore::build_terrain_tile_arrays);
     ClassDB::bind_method(D_METHOD("get_terrain_tile_indices", "side", "stitch_mask"),
                          &SimCore::get_terrain_tile_indices);
-    ClassDB::bind_method(D_METHOD("commit_terrain_tiles", "faces", "levels", "txs", "tys"),
-                         &SimCore::commit_terrain_tiles);
+    ClassDB::bind_method(D_METHOD("commit_terrain_tiles", "faces", "levels", "txs", "tys", "revisions"),
+                         &SimCore::commit_terrain_tiles, DEFVAL(PackedInt64Array()));
     ClassDB::bind_method(D_METHOD("clear_terrain_tiles"), &SimCore::clear_terrain_tiles);
     ClassDB::bind_static_method("SimCore", D_METHOD("spheres_in_view", "planes", "eye", "turn_margin", "centres", "radii"),
                                 &SimCore::spheres_in_view);
@@ -688,6 +712,11 @@ void SimCore::_bind_methods() {
 }
 
 SimCore::SimCore() : runner_(std::make_unique<core::SimRunner>()) {
+    static const bool worn = [] {
+        const PackedByteArray b = FileAccess::get_file_as_bytes("res://assets/terrain/worn_land.bin");
+        return core::WornLand::use(b.ptr(), static_cast<size_t>(b.size()));
+    }();
+    if (!worn) UtilityFunctions::push_error("assets/terrain/worn_land.bin is missing or damaged: the land is drawn without its valleys");
     held_ = runner_->latest();
     held_preview_ = runner_->latest_preview();
 }
@@ -925,6 +954,18 @@ Dictionary resource_plan_to_dict(const core::ResourcePlan &p, const core::HexGri
         affected.push_back(e);
     }
     d["affected"] = affected;
+    if (p.kind == core::ResourceKind::Salt) {
+        Array access;
+        for (const auto &a : p.salt_access) {
+            Dictionary row;
+            row["group"] = a.group;
+            row["place"] = String::utf8(a.place.c_str());
+            row["before"] = a.before;
+            row["after"] = a.after;
+            access.push_back(row);
+        }
+        d["salt_access"] = access;
+    }
     return d;
 }
 
@@ -960,6 +1001,25 @@ Dictionary SimCore::food_advice(int group) {
     d["rain_helps"] = a.rain_helps;
     d["say"] = String::utf8(a.say.c_str());
     if (a.has_other) d["other"] = resource_plan_to_dict(a.other, nullptr);
+    return d;
+}
+
+Dictionary SimCore::get_salt_reading(int group) {
+    Dictionary d;
+    const core::SaltReading salt = runner_->read_salt(group);
+    if (!salt.valid) return d;
+    d["here"] = salt.here;
+    d["source"] = salt.source;
+    d["basin"] = salt.basin;
+    d["buys"] = salt.buys;
+    d["regional"] = salt.regional;
+    d["stock"] = salt.stock;
+    d["made"] = salt.made;
+    d["received"] = salt.received;
+    d["sent"] = salt.sent;
+    d["used"] = salt.used;
+    d["need_met"] = salt.need_met;
+    d["closed_why"] = String::utf8(salt.closed_why.c_str());
     return d;
 }
 
@@ -2321,6 +2381,51 @@ Dictionary SimCore::get_acumen_project(int group, int kind) const {
     return d;
 }
 
+// Where trains and steamers run, for industry_view.gd: the cells of each line, and of each crossing steamers serve.
+Array SimCore::get_industry_lines() const {
+    Array out;
+    const auto snap = current_snapshot();
+    if (!snap->has_planet || !snap->grid) return out;
+    const core::Society &so = snap->society;
+    const int cells = snap->grid->cell_count();
+    const auto add = [&](const core::TradeLink &l, bool sea, bool running, double load) {
+        PackedVector3Array path;
+        for (size_t i = 0; i < l.path.size(); ++i) {
+            const int32_t c = l.path[i];
+            if (c < 0 || c >= cells) continue;
+            if (sea && !(i < l.modes.size() ? l.modes[i] == core::TravelMode::Sea : i > 0 && l.modes[i - 1] == core::TravelMode::Sea))
+                continue;
+            path.push_back(to_godot(snap->grid->center(c)));
+        }
+        if (path.size() < 2) return;
+        Dictionary e;
+        e["path"] = path;
+        e["sea"] = sea;
+        e["running"] = running;
+        e["load"] = load;
+        e["a"] = l.a;
+        e["b"] = l.b;
+        out.push_back(e);
+    };
+    for (const core::industry::Rail &line : so.industry.rails) {
+        for (const core::TradeLink &l : so.links)
+            if (l.a == line.a && l.b == line.b && l.sea <= 0.0 && l.land > 0.0) {
+                add(l, false, line.running != 0, line.carried_last);
+                break;
+            }
+    }
+    // Steamers cross only where one end's ships were mended and fuelled this year (not merely built), read from
+    // the villages themselves: the links' own flags are not saved, so a loaded game has none until a season runs.
+    for (const core::TradeLink &l : so.links) {
+        if (l.sea <= 0.0) continue;
+        const core::Group *a = so.group(l.a), *b = so.group(l.b);
+        const core::People *sailor = so.people_of(l.sailor);
+        if (a && b && sailor && sailor->sail_since >= 0.0 && (a->works.sailing() || b->works.sailing()))
+            add(l, true, true, 0.0);
+    }
+    return out;
+}
+
 Dictionary SimCore::get_census() const {
     const auto snap = current_snapshot();
     const auto &so = snap->society;
@@ -2537,6 +2642,14 @@ Dictionary SimCore::get_culture(int people) const {
     cu["hierarchy"] = pc.hierarchy;
     cu["tension"] = pc.tension;
     cu["war_lost"] = pc.war_lost;
+    cu["legitimacy"] = pc.legitimacy;
+    int written = 0, custom = 0;
+    for (const auto &g : so.groups)
+        if (g.people == p.id) {
+            written += g.culture.uses(core::culture::kWrittenLaw) ? 1 : 0;
+            custom += g.culture.uses(core::culture::kMemoryKeeping) ? 1 : 0;
+        }
+    cu["law"] = written > 0 ? "written" : custom > 0 ? "custom" : "";
     String seat_place;
     for (const auto &g : so.groups)
         if (g.id == pc.seat) seat_place = String::utf8((g.name.empty() ? g.place : g.name).c_str());
@@ -2663,6 +2776,7 @@ String annal_kind_str(core::culture::AnnalKind k) {
         case AnnalKind::Carried: return "carried";
         case AnnalKind::Lapsed: return "lapsed";
         case AnnalKind::Refused: return "refused";
+        case AnnalKind::Lost: return "lost";
     }
     return "unknown";
 }
@@ -2695,8 +2809,101 @@ String annal_how_label(const core::Snapshot &s, const core::culture::Annal &a) {
         }
         case AnnalKind::Lapsed: return "Fell out of use";
         case AnnalKind::Refused: return "Known a century without use";
+        case AnnalKind::Lost: return "Forgotten";
     }
     return "";
+}
+
+// A village's workshops, engines, line and ships for its page: what they work and are short of, who sends
+// it and who buys, and what has happened to them.
+Dictionary industry_to_dict(const core::Snapshot &s, const core::Group &g) {
+    namespace ind = core::industry;
+    namespace eco = core::economy;
+    const ind::Works &w = g.works;
+    Dictionary d;
+    d["open"] = w.open();
+    d["makes"] = String(w.recipe == ind::Recipe::Cloth ? "cloth" : "ironware");
+    d["hands"] = static_cast<int>(std::lround(w.hands));
+    d["made"] = w.made_last;
+    d["drive"] = String(w.drive == ind::Drive::Steam ? "engines" : w.drive == ind::Drive::Water ? "the stream"
+                        : w.drive == ind::Drive::Wind ? "the wind" : "hand");
+    d["why"] = w.idle == ind::Idle::Working ? String() : String(ind::idle_words(w.idle));
+    d["skill"] = w.skill;
+    d["engines"] = static_cast<int>(std::lround(w.engines));
+    d["steam"] = w.steam;
+    d["line"] = static_cast<int>(w.line);
+    d["fleet"] = w.fleet;
+    d["sailing"] = w.sailing();
+    d["fleet_why"] = w.sailing() ? String() : String(ind::idle_words(w.ships == ind::Idle::Working ? ind::Idle::Upkeep : w.ships));
+    Array lines;
+    for (const ind::Rail &l : s.society.industry.rails) {
+        if (l.a != g.id && l.b != g.id) continue;
+        Dictionary e;
+        e["to"] = annal_place_name(s, l.a == g.id ? l.b : l.a, -1);
+        e["running"] = l.running != 0;
+        e["why"] = l.running ? String() : String(ind::idle_words(static_cast<ind::Idle>(l.why)));
+        e["carried"] = l.carried_last;
+        lines.push_back(e);
+    }
+    d["lines"] = lines;
+    // What the works use, what came by road or water last year, and from whom; and what was once sent and stopped.
+    Array needs;
+    if (w.open() || w.engines >= 1.0f) {
+        const int goods[3] = {eco::kIron, eco::kTimber, w.recipe == ind::Recipe::Cloth ? eco::kFiber : eco::kCoal};
+        for (const int k : goods) {
+            const double want = ind::input_wanted(g, k);
+            double came = 0.0;
+            PackedStringArray from, cut;
+            for (const core::Route &r : s.society.routes) {
+                if (r.to != g.id || r.good != k) continue;
+                if (r.open && r.arrived_last > 0.0) {
+                    came += r.arrived_last;
+                    if (from.size() < 3) from.push_back(annal_place_name(s, r.from, -1));
+                } else if (!r.open && !r.closed_why.empty() && cut.size() < 2) {
+                    cut.push_back(annal_place_name(s, r.from, -1) + String(" (") + String::utf8(r.closed_why.c_str()) + ")");
+                }
+            }
+            if (want < 1.0 && came < 1.0) continue;
+            // Not what they would like but never had: coal no one can reach is no part of the chain.
+            if (came < 1.0 && g.econ.last.used[static_cast<size_t>(k)] < 1.0 && cut.is_empty()) continue;
+            Dictionary e;
+            e["good"] = String(eco::good_name(k));
+            e["want"] = want;
+            e["used"] = g.econ.last.used[static_cast<size_t>(k)];
+            e["came"] = came;
+            e["from"] = from;
+            e["cut"] = cut;
+            needs.push_back(e);
+        }
+    }
+    d["needs"] = needs;
+    PackedStringArray buyers;
+    for (const core::Route &r : s.society.routes)
+        if (r.from == g.id && r.good == eco::kWares && r.open && r.arrived_last > 0.0 && buyers.size() < 4)
+            buyers.push_back(annal_place_name(s, r.to, -1));
+    d["buyers"] = buyers;
+    Array history;
+    for (const ind::Event &ev : w.history) {
+        String what;
+        const String why = ev.why <= ind::kLastIdle ? String(ind::idle_words(static_cast<ind::Idle>(ev.why))) : String();
+        switch (static_cast<ind::Kind>(ev.kind)) {
+            case ind::Kind::Opened: what = String("Workshops opened, making ") + (ev.why == static_cast<uint8_t>(ind::Recipe::Cloth) ? "cloth" : "ironware"); break;
+            case ind::Kind::Stood: what = String("The benches stood empty: ") + why; break;
+            case ind::Kind::Resumed: what = "Work began again"; break;
+            case ind::Kind::Closed: what = "The workshops fell to ruin"; break;
+            case ind::Kind::Engines: what = "The first engine was raised"; break;
+            case ind::Kind::Line: what = String("A line was laid to ") + annal_place_name(s, ev.other, -1); break;
+            case ind::Kind::LineLost: what = String("The line to ") + annal_place_name(s, ev.other, -1) + " was given up: " + why; break;
+            case ind::Kind::Fleet: what = "The first steamer put out"; break;
+            case ind::Kind::FleetLost: what = String("The steamers were laid up: ") + why; break;
+        }
+        Dictionary e;
+        e["years_ago"] = s.era_years - static_cast<double>(ev.years);
+        e["text"] = what;
+        history.push_back(e);
+    }
+    d["history"] = history;
+    return d;
 }
 
 void append_arc(PackedVector3Array &path, const Vector3 &a, const Vector3 &b) {
@@ -2723,7 +2930,7 @@ Dictionary SimCore::get_place_ways(int group) const {
     const core::Society &so = s.society;
     const bool fog = so.mode == core::PlayMode::Chronicles;
     for (const core::Group &g : so.groups) {
-        if (g.id != group || (g.survival.mobile() && g.culture.known == 0)) continue;
+        if (g.id != group || (g.survival.mobile() && g.culture.known.none())) continue;
         PackedStringArray uses;
         Array used;
         Array idle;
@@ -2796,10 +3003,82 @@ Dictionary SimCore::get_place_ways(int group) const {
             e["place"] = orig["place"];
             idle.push_back(e);
         }
+        // Water, sickness and power (Phase 7): what the village lives with, whatever it knows.
+        if (!g.survival.mobile()) {
+            const core::civic::Place &c = g.civics;
+            Dictionary t;
+            t["supply"] = c.supply;
+            t["clean"] = c.clean;
+            if (c.wells_for >= 1.0f) {
+                t["wells_for"] = static_cast<int>(std::lround(c.wells_for));
+                t["wells"] = c.wells;
+            }
+            if (c.drains_for >= 1.0f) {
+                t["drains_for"] = static_cast<int>(std::lround(c.drains_for));
+                t["drains"] = c.drains;
+            }
+            Array sickness;
+            for (int k = 0; k < core::civic::kSicknesses; ++k) {
+                const size_t q = static_cast<size_t>(k);
+                const double ago = s.era_years - static_cast<double>(c.struck[q]);
+                if (ago < 0.0 || ago > core::civic::kRemembered) continue;
+                Dictionary e;
+                e["name"] = String(k == core::civic::kFlux ? "the flux" : "spotted fever");
+                e["years_ago"] = ago;
+                const int32_t o = c.outbreak[q];
+                if (o >= 0 && static_cast<size_t>(o) < so.civics.outbreaks.size()) {
+                    const core::civic::Epidemic &ep = so.civics.outbreaks[static_cast<size_t>(o)];
+                    e["rose_here"] = ep.group == g.id;
+                    e["from_place"] = annal_place_name(s, ep.group, ep.cell);
+                }
+                sickness.push_back(e);
+            }
+            t["sickness"] = sickness;
+            t["shut"] = core::civic::gates_shut(g, s.era_years);
+            t["drive"] = String(c.drive == core::civic::Power::Water ? "water" : c.drive == core::civic::Power::Wind ? "wind" : "");
+            t["power"] = c.power;
+            auto idle_why = [](core::civic::Idle i) {
+                switch (i) {
+                    case core::civic::Idle::Stream: return String("the stream is too low to turn it");
+                    case core::civic::Idle::Wind: return String("there is too little wind for it");
+                    case core::civic::Idle::Upkeep: return String("it is out of repair, for want of timber or hands");
+                    case core::civic::Idle::Fuel: return String("there is no wood or coal to burn");
+                    default: return String();
+                }
+            };
+            t["mill_idle"] = idle_why(c.mill_idle);
+            if (g.culture.uses(core::culture::kFurnaces)) {
+                t["furnace"] = c.heat >= 0.15f;
+                t["furnace_idle"] = idle_why(c.furnace_idle);
+            }
+            t["lift"] = c.lift;
+            t["pump"] = c.pump;
+            d["town"] = t;
+        }
+        // Workshops, engines, lines and ships (Phase 8): only for a village that has had any.
+        if (!g.survival.mobile() && (g.works.open() || g.works.engines >= 1.0f || g.works.line > 0 || g.works.fleet > 0.0f ||
+                                     !g.works.history.empty()))
+            d["industry"] = industry_to_dict(s, g);
         d["uses"] = uses;
         d["used"] = used;
         d["idle"] = idle;
         d["hearing"] = hearing;
+        // What they keep and owe (Phase 6). Only what there is: a village with none of it says nothing.
+        if (g.culture.keepers >= 1.0f) d["keepers"] = static_cast<int>(std::lround(g.culture.keepers));
+        PackedStringArray forgotten;
+        for (int p = 0; p < core::culture::kPractices; ++p)
+            if (g.culture.lost[static_cast<size_t>(p)] && !g.culture.knows(p)) forgotten.push_back(core::culture::practice_name(p));
+        if (!forgotten.is_empty()) d["forgotten"] = forgotten;
+        Array loans;  // still owing, either way
+        for (const core::counting::Debt &debt : so.accounts.debts) {
+            if (debt.state != core::counting::DebtState::Owing || (debt.creditor != g.id && debt.debtor != g.id)) continue;
+            Dictionary l;
+            l["owes"] = debt.debtor == g.id;
+            l["other"] = debt.debtor == g.id ? debt.creditor : debt.debtor;
+            l["people_fed"] = static_cast<int>(std::lround((debt.owed - debt.repaid) * 4.0));  // for a season
+            loans.push_back(l);
+        }
+        if (!loans.is_empty()) d["loans"] = loans;
         const int t = g.culture.trying;
         if (t >= 0) {
             d["trying_for"] = String::utf8(core::culture::pushed_by(t, g.culture.route[static_cast<size_t>(t)]).c_str());
@@ -2900,12 +3179,13 @@ Dictionary SimCore::get_way_story(int group, int practice, int annal_id) const {
         d["use"] = 0.0;
         d["status"] = fa->kind == core::culture::AnnalKind::Refused
                           ? "refused"
-                          : (fa->kind == core::culture::AnnalKind::Lapsed ? "lapsed" : "historical");
+                          : (fa->kind == core::culture::AnnalKind::Lapsed ? "lapsed"
+                             : fa->kind == core::culture::AnnalKind::Lost ? "lost" : "historical");
         d["why_not"] = fa->kind == core::culture::AnnalKind::Refused
                            ? String::utf8(core::culture::why_not(p, fa->route).c_str())
                            : (fa->kind == core::culture::AnnalKind::Lapsed
                                   ? String::utf8(core::culture::lapse_words(p, fa->route).c_str())
-                                  : String());
+                                  : String(fa->kind == core::culture::AnnalKind::Lost ? "The last who knew how are gone." : ""));
         d["idle_since"] = -1.0;
         d["idle_years"] = 0.0;
         d["refusal_recorded"] = fa->kind == core::culture::AnnalKind::Refused;
@@ -2928,7 +3208,8 @@ Dictionary SimCore::get_way_story(int group, int practice, int annal_id) const {
     // Walk origin chain backwards from focus_annal (or fa->from_annal if fa is Refused/Lapsed).
     std::vector<int32_t> chain_ids;
     int32_t cur = focus_annal;
-    if (fa && (fa->kind == core::culture::AnnalKind::Refused || fa->kind == core::culture::AnnalKind::Lapsed) && fa->from_annal >= 0)
+    if (fa && (fa->kind == core::culture::AnnalKind::Refused || fa->kind == core::culture::AnnalKind::Lapsed ||
+               fa->kind == core::culture::AnnalKind::Lost) && fa->from_annal >= 0)
         cur = fa->from_annal;
     std::set<int32_t> visited;
     while (cur >= 0 && static_cast<size_t>(cur) < so.annals.size() && chain_ids.size() < 64 && visited.insert(cur).second) {
@@ -3082,7 +3363,8 @@ Dictionary SimCore::get_way_story(int group, int practice, int annal_id) const {
                     en["direction"] = dir_of(a.cell);
                     enabled.push_back(en);
                 }
-            } else if ((a.kind == core::culture::AnnalKind::Lapsed || a.kind == core::culture::AnnalKind::Refused) &&
+            } else if ((a.kind == core::culture::AnnalKind::Lapsed || a.kind == core::culture::AnnalKind::Refused ||
+                        a.kind == core::culture::AnnalKind::Lost) &&
                        (a.from_annal == anchor || (a.practice == p && a.people == anc.people && a.years >= anc.years)) &&
                        lapses.size() < 4) {
                 Dictionary lp;
@@ -3093,6 +3375,7 @@ Dictionary SimCore::get_way_story(int group, int practice, int annal_id) const {
                 lp["years"] = a.years;
                 lp["why"] = a.kind == core::culture::AnnalKind::Lapsed
                                 ? String::utf8(core::culture::lapse_words(p, a.route).c_str())
+                                : a.kind == core::culture::AnnalKind::Lost ? String("The last who knew how are gone.")
                                 : String::utf8(core::culture::why_not(p, a.route).c_str());
                 lp["group"] = so.group(a.group) ? a.group : -1;
                 lp["direction"] = dir_of(a.cell);
@@ -3126,6 +3409,7 @@ Dictionary SimCore::get_economy(int group) const {
         ec["out"] = pack_goods(g.econ.last.out);
         ec["stock"] = pack_goods(g.econ.stock);
         ec["craft"] = g.econ.craft;
+        ec["crafts"] = core::craft_people(g) + g.econ.craft;  // everyone off the fields for a trade
         ec["specialty"] = g.econ.specialty;
         ec["food_in"] = g.econ.food_in;
         ec["salt_met"] = g.econ.salt_met;
@@ -4220,6 +4504,67 @@ Dictionary SimCore::get_group(int id) const {
     return {};
 }
 
+Dictionary SimCore::get_street_readings(const PackedInt32Array &ids) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    Dictionary out;
+    if (!s.has_planet) return out;
+    for (size_t i = 0; i < s.society.groups.size(); ++i) {
+        const core::Group &g = s.society.groups[i];
+        if (!ids.has(g.id)) continue;
+        const bool river = i < s.river_homes.size() && s.river_homes[i];
+        const core::street::Reading r = core::street::read(s.society, g, river, s.era_years);
+        Dictionary d;
+        d["condition"] = static_cast<int>(r.condition);
+        d["cause"] = static_cast<int>(r.cause);
+        d["strength"] = r.strength;
+        d["since_years"] = r.since_years;
+        d["short_of_food"] = r.short_of_food;
+        d["hungry"] = r.hungry;
+        d["dry"] = r.dry;
+        d["high_water"] = r.high_water;
+        d["harvest"] = r.harvest;
+        d["crop"] = r.crop;
+        out[g.id] = d;
+    }
+    return out;
+}
+
+Dictionary SimCore::get_group_exposure(int id) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet) return {};
+    const core::Society &so = s.society;
+    for (size_t i = 0; i < so.groups.size(); ++i) {
+        if (so.groups[i].id != id) continue;
+        const core::Group &g = so.groups[i];
+        const double ord = i < s.ordinary_foods.size() ? static_cast<double>(s.ordinary_foods[i])
+                                                       : g.population * std::max(0.0, 1.0 - g.outlook_crowd);
+        const core::FoodExposure exp = core::food_exposure(so, g, ord, s.era_years);
+        Dictionary rx;
+        rx["ordinary_food"] = exp.ordinary_food;
+        rx["trade_food"] = exp.trade_food;
+        rx["ordinary_total"] = exp.ordinary_total;
+        rx["weather_local_months"] = exp.weather_local_months;
+        rx["weather_downwind_months"] = exp.weather_downwind_months;
+        rx["ordinary_gap"] = exp.ordinary_gap;
+        rx["cushion_years"] = exp.cushion_years;
+        rx["rain_ends_years"] = exp.rain_ends_years;
+        rx["rain_supported"] = exp.rain_supported;
+        rx["exposed"] = exp.exposed;
+        rx["downwind_harmed"] = exp.downwind_harmed;
+        rx["downwind_loss_months"] = exp.downwind_loss_months;
+        if (const core::Group *dw = exp.downwind_harmed >= 0 ? so.group(exp.downwind_harmed) : nullptr) {
+            const std::string &dn = dw->name.empty() ? dw->place : dw->name;
+            rx["downwind_harmed_name"] = String::utf8(dn.c_str());
+        } else {
+            rx["downwind_harmed_name"] = String();
+        }
+        return rx;
+    }
+    return {};
+}
+
 Array SimCore::get_trouble_groups() const {
     Array out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
@@ -4334,7 +4679,10 @@ Array SimCore::get_groups_for_layout(const PackedInt32Array &ids) const {
         const size_t idx = it->second;
         const core::Group &g = so.groups[idx];
         Dictionary entry;
-        entry[K.group] = group_to_dict(s, idx, g, missions);
+        Dictionary told = group_to_dict(s, idx, g, missions);
+        const core::street::StormHomes torn = core::street::storm_homes(so, g, s.era_years);
+        if (torn.share > 0.0) told["storm_homes"] = Vector3(torn.share, torn.season, torn.storm % 100000u);
+        entry[K.group] = told;
         entry[K.activity] = g.survival.mobile() ? Dictionary() : town_activity_to_dict(g);
         out.push_back(entry);
     }
@@ -5215,6 +5563,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 e["cost"] = c.cost;
                 e["state"] = static_cast<int>(c.state);
                 e["current"] = c.current;
+                e["sea"] = c.sea;
+                e["reunions"] = c.reunions;
                 e["missions"] = core::Society::envoy_options(c);
                 e["met_years"] = c.met_years;
                 e["food_ab"] = c.food_ab;
@@ -5348,6 +5698,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     }
     for (const auto &m : so.river_moves) {
         Dictionary e;
+        e["id"] = m.id;
         e["years"] = m.years;
         e["from"] = m.from >= 0 && m.from < cells ? to_godot(s.grid->center(m.from)) : Vector3();
         e["target"] = m.target >= 0 && m.target < cells ? to_godot(s.grid->center(m.target)) : Vector3();
@@ -5357,6 +5708,11 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         for (const int32_t c : m.dried)
             if (c >= 0 && c < cells) dried.push_back(to_godot(s.grid->center(c)));
         e["dried"] = dried;
+        PackedVector3Array watered;  // the new course, from the break through the redirected channel
+        if (m.from >= 0 && m.from < cells) watered.push_back(to_godot(s.grid->center(m.from)));
+        for (const int32_t c : m.watered)
+            if (c >= 0 && c < cells) watered.push_back(to_godot(s.grid->center(c)));
+        e["watered"] = watered;
         moves.push_back(e);
     }
     {
@@ -5430,6 +5786,16 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 x["route_record"] = e.route_record;
                 x["settle_record"] = e.settle_record;
                 x["route_before"] = e.route_before;
+                PackedVector3Array edit_cells, water_lost, water_gained;
+                for (const int32_t c : e.cells)
+                    if (c >= 0 && c < cells) edit_cells.push_back(to_godot(s.grid->center(c)));
+                for (const int32_t c : e.water_lost)
+                    if (c >= 0 && c < cells) water_lost.push_back(to_godot(s.grid->center(c)));
+                for (const int32_t c : e.water_gained)
+                    if (c >= 0 && c < cells) water_gained.push_back(to_godot(s.grid->center(c)));
+                x["cells"] = edit_cells;
+                x["water_lost"] = water_lost;
+                x["water_gained"] = water_gained;
                 edits.push_back(x);
             }
             Array changed;
@@ -6433,10 +6799,12 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     const core::TerrainTileKey key{face, level, tx, ty};
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
+    int64_t ground_rev = 0;
     core::ChannelQuery channel;
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
-        out["revision"] = tile_revision_of(s, river_counts_, key);
+        ground_rev = tile_revision_of(s, river_counts_, key);
+        out["revision"] = ground_rev;
         channel = channel_query(river_mask_);
     }
     const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, *s.terrain_mask, s.config.seed, R,
@@ -6446,6 +6814,7 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     cached->grid_generation = s.grid_generation;
     cached->planet_radius_km = R;
     cached->key = key;
+    cached->ground_revision = ground_rev;
     cached->side = tile.side;
     cached->has_known = tile.has_known;
     cached->all_interior = tile.all_interior;
@@ -6482,8 +6851,9 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
             const float hm = tile.height_m[uv];
             if (hm < min_h) min_h = hm;
             if (hm > max_h) max_h = hm;
-            const double surf_h = tile.surface_m.empty() ? std::max(static_cast<double>(hm), sea)
-                                                         : static_cast<double>(tile.surface_m[uv]);
+            // Clamp to double sea level so a float32 sea_m stored in surface_m that rounded
+            // downward never shifts an anchor-relative vertex by 1 float32 ULP vs sample_triangle.
+            const double surf_h = std::max(static_cast<double>(tile.surface_m.empty() ? hm : tile.surface_m[uv]), sea);
             wv[v] = to_godot(tile.dirs[uv] * (1.0 + scale * surf_h) - anchor);
             wn[v] = to_godot(tile.normals[uv]);
             wc0[4 * v + 0] = static_cast<float>(tile.cells[3 * uv + 0]);
@@ -6602,11 +6972,16 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
             // A tile stands until its own ground changes (tile_revisions): what is on screen stays there meanwhile.
             std::fabs(tile_cache_planet_km_ - R) > 1e-6) {
             tile_heights_cache_.clear();
+            tile_heights_prev_.clear();
             tile_cache_seed_ = s.config.seed;
             tile_cache_grid_gen_ = s.grid_generation;
             tile_cache_planet_km_ = R;
         }
-        tile_heights_cache_[key.pack()] = std::move(cached);
+        const uint64_t packed = key.pack();
+        auto prev_it = tile_heights_cache_.find(packed);
+        if (prev_it != tile_heights_cache_.end() && prev_it->second && prev_it->second->ground_revision != ground_rev)
+            tile_heights_prev_[packed] = prev_it->second;
+        tile_heights_cache_[packed] = std::move(cached);
     }
     out["arrays"] = arrays;
     out["anchor"] = to_godot(core::terrain_tile_anchor(key));
@@ -6630,9 +7005,11 @@ PackedInt32Array SimCore::get_terrain_tile_indices(int side, int stitch_mask) co
 }
 
 Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const PackedInt32Array &levels,
-                                         const PackedInt32Array &txs, const PackedInt32Array &tys) {
+                                         const PackedInt32Array &txs, const PackedInt32Array &tys,
+                                         const PackedInt64Array &revisions) {
     Dictionary out;
     const int64_t n = std::min<int64_t>({faces.size(), levels.size(), txs.size(), tys.size()});
+    const bool match_revs = revisions.size() == n;
     auto next = std::make_shared<ActiveTerrainTiles>();
     next->slot_l6.fill(-1);
     PackedByteArray cover;
@@ -6652,9 +7029,20 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
             if (key.face < 0 || key.face >= 6 || key.level < 3 || key.level > 16 ||
                 key.tx < 0 || key.ty < 0 || key.tx >= (1 << key.level) || key.ty >= (1 << key.level)) return {};
             committed_keys.push_back(key);
-            const auto it = tile_heights_cache_.find(key.pack());
+            const uint64_t packed = key.pack();
+            const auto it = tile_heights_cache_.find(packed);
             if (it == tile_heights_cache_.end() || !it->second) continue;
-            const auto &cached = it->second;
+            std::shared_ptr<const CachedTileHeights> cached = it->second;
+            if (match_revs) {
+                const int64_t want_rev = revisions[i];
+                if (cached->ground_revision != want_rev) {
+                    const auto pit = tile_heights_prev_.find(packed);
+                    if (pit != tile_heights_prev_.end() && pit->second && pit->second->ground_revision == want_rev)
+                        cached = pit->second;
+                } else {
+                    tile_heights_prev_.erase(packed);
+                }
+            }
             const int32_t eidx = static_cast<int32_t>(next->entries.size());
             source_indices.push_back(i);
             next->entries.push_back(cached);
@@ -6731,5 +7119,6 @@ void SimCore::clear_terrain_tiles() {
     std::lock_guard<std::mutex> lock(patch_mutex_);
     active_tiles_.reset();
     tile_heights_cache_.clear();
+    tile_heights_prev_.clear();
     ++tile_revision_;
 }

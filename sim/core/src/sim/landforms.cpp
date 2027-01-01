@@ -183,9 +183,9 @@ ReliefEdit sculpt(const HexGrid &grid, double radius, std::vector<float> &elevat
             f = [&, up, freq, octaves](const Vec3 &d, double ground) {
                 const double t = l.km(d) / r;
                 if (t >= 1.0) return ReliefChange{};
-                const double shore = noise.fbm(d * freq, octaves), lie = noise.fbm(d * freq + Vec3{5.3, 2.9, 8.1}, octaves);
+                const double shore = noise.fbm(d * freq, octaves) + 1.9 * noise.fbm(d * (0.38 * freq) + Vec3{2.1, 6.4, 0.9}, 2), lie = noise.fbm(d * freq + Vec3{5.3, 2.9, 8.1}, octaves);
                 // Pushed in and out by up to a third of the way, and always done at the brush's reach.
-                const double w = brush_weight(std::max(t * (1.0 + 0.55 * shore), 1.0 - 5.0 * (1.0 - t)), dab.hardness);
+                const double w = brush_weight(std::max(t * (1.0 + 0.70 * shore), 1.0 - 5.0 * (1.0 - t)), dab.hardness);
                 const double lay = std::clamp(1.5 * lie, -1.0, 1.0);
                 const double most = up ? limits.max_height_m : limits.max_depth_m;
                 const double room = smooth((most * (0.82 + 0.18 * lay) - (up ? ground : -ground)) / (0.5 * most));
@@ -280,10 +280,36 @@ void canonical_area(AreaOrder &order) {
     order.amount_m = std::clamp(order.amount_m, 10.0, shaping::kMaxStepM);
 }
 
+// A stroke that crosses a continent never runs ruler-straight: from about 1,000 km on it swings to either side
+// between its ends, by some hundredths of its length. A shorter one goes through the places it was drawn.
+static std::vector<Vec3> wandering(const std::vector<Vec3> &points, double radius, uint64_t seed, double sway_km, bool sways) {
+    const PathFrame path(points, radius);
+    if (path.p.size() < 2 || (path.total < 900.0 && !(sways && path.total > 14.0 * sway_km))) return points;
+    const double bold = smooth(900.0, 1600.0, path.total);
+    const GradientNoise noise(hash64(seed ^ 0x3E4Dull));
+    const int n = std::clamp(static_cast<int>(path.total / 18.0), 8, 240);
+    const double wide = std::min(0.14 * path.total, 170.0), wave = std::clamp(0.30 * path.total, 90.0, 520.0);
+    const double less = std::min(0.05 * path.total, 26.0);
+    std::vector<Vec3> out{points.front()};
+    for (int i = 1; i < n; ++i) {
+        const double s = path.total * i / n;
+        const Vec3 at = path.at(s), ahead = path.at(std::min(path.total, s + 9.0)), behind = path.at(std::max(0.0, s - 9.0));
+        const Vec3 side = normalize(cross(at, ahead - behind));
+        const double held = smooth(0.0, 0.22 * path.total, std::min(s, path.total - s)) * (sways ? 1.0 : bold);
+        const double off = held * ((sways ? bold : 1.0) * wide * noise.fbm(at * (radius / wave) + Vec3{1.3, 4.4, 9.2}, 2) + (sways ? bold : 1.0) * less * noise.fbm(at * (radius / 110.0) + Vec3{6.6, 0.8, 3.1}, 3) +
+                                   sway_km * noise.fbm(at * (radius / (4.5 * sway_km + 40.0)) + Vec3{9.4, 2.7, 5.5}, 2));
+        out.push_back(normalize(at + side * (off / radius)));
+    }
+    out.push_back(points.back());
+    return out;
+}
+
 ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &elevation, FineRelief &fine,
                       const PathOrder &order, double sea_m, const ReliefLimits &limits,
                       std::vector<std::pair<int32_t, int32_t>> *course) {
-    const PathFrame path(order.points, radius);
+    const bool runs = order.tool == PathTool::River || order.tool == PathTool::Valley;
+    const std::vector<Vec3> points = wandering(order.points, radius, order.seed, order.tool == PathTool::Strait ? 2.2 * order.half_km : runs ? 1.9 * order.half_km + 12.0 : 2.2 * order.half_km, order.tool != PathTool::Strait);
+    const PathFrame path(points, radius);
     if (path.p.size() < 2) return {};
     const double half = order.half_km, amount = order.amount_m;
     const GradientNoise noise(hash64(order.seed ^ 0x9A77ull));
@@ -306,7 +332,8 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
             // A river's bed keeps above the sea until its mouth: cut below it, the sea would run far up the
             // course and fill it instead of the river. A valley may be cut low enough to flood.
             const bool river = order.tool == PathTool::River;
-            const double lowest = river ? sea_m + 6.0 + 12.0 * (1.0 - s) : sea_m - 6.0 - 20.0 * s;
+            // Its last reach then floods as one inlet, not all of it as a string of ponds.
+            const double lowest = river ? sea_m + 6.0 + 12.0 * (1.0 - s) : s < 0.85 ? sea_m + 40.0 - 24.0 * s : sea_m + 19.6 - 300.0 * (s - 0.85);
             const double want = ground[i] > sea_m ? std::max(ground[i] - amount * smooth(0.0, 0.25, s + 0.06), lowest)
                                                   : std::min(ground[i], sea_m - 12.0);
             floor = std::min(want, floor - 0.02 * path.total / n);
@@ -325,8 +352,8 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
     };
 
     // The path wanders: distances are read from a point pushed aside by slow noise.
-    constexpr double kWander = 1.3;  // of the half width, at most
-    const double wave = std::max(6.0 * half, 40.0);
+    constexpr double kWander = 2.5;  // of the half width, at most
+    const double wave = std::max(5.0 * half, 62.0);
     auto bend = [&](const Vec3 &d) {
         const Vec3 q = d * (radius / wave);
         const Vec3 push{noise.fbm(q, 3), noise.fbm(q + Vec3{7.1, 0.0, 3.3}, 3), noise.fbm(q + Vec3{0.0, 5.7, 9.1}, 3)};
@@ -335,6 +362,10 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
     const ReliefFunction f = [&](const Vec3 &d, double g) {
         double km, s_km;
         path.near(bend(d), km, s_km);
+        // Broad here and narrow there, as no stroke of one brush is.
+        km *= 1.0 + 0.62 * noise.fbm(d * (radius / (2.4 * half + 22.0)) + Vec3{2.9, 8.3, 0.7}, 3);
+        // (a strait opens into basins and closes to narrows)
+        if (order.tool == PathTool::Strait) km /= std::clamp(1.0 + 1.5 * noise.fbm(d * (radius / (4.5 * half + 30.0)) + Vec3{5.2, 0.6, 3.7}, 2), 0.62, 1.75);
         const double end = std::min(s_km, path.total - s_km);  // from the nearer end
         switch (order.tool) {
             case PathTool::Valley:
@@ -352,7 +383,7 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
                 return ReliefChange{cut, t < 0.1 ? -85.0 : 0.0, t < 0.1 ? 0.8 : 0.0};
             }
             case PathTool::Ridge: {
-                const double t = km / (1.8 * half);
+                const double t = km / (1.8 * half * std::clamp(1.0 + 1.1 * noise.fbm(d * (radius / (4.0 * half + 25.0)) + Vec3{8.1, 3.6, 0.4}, 2), 0.55, 1.5));
                 if (t >= 1.0) return ReliefChange{};
                 const double spurs = noise.ridged(d * (radius / (1.1 * half + 5.0)), 4);
                 const double crest = std::pow(1.0 - t, 1.25) * (0.72 + 0.45 * spurs * (0.4 + t));
@@ -361,10 +392,11 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
                 return ReliefChange{amount * crest * along * taper, -30.0, 0.5 * (1.0 - t) * taper};
             }
             case PathTool::LandBridge: {
-                const double shore = 1.0 + 0.4 * noise.fbm(d * (radius / (1.6 * half + 8.0)), 4);
-                const double t = km / (1.9 * half * std::clamp(shore, 0.55, 1.3));
+                // Capes, bays and narrows; low necks and hill country between.
+                const double shore = 1.0 + 1.0 * noise.fbm(d * (radius / (1.6 * half + 8.0)), 5) + 3.6 * noise.fbm(d * (radius / (4.6 * half + 25.0)) + Vec3{0.9, 7.2, 5.1}, 2);
+                const double t = km / (1.9 * half * std::clamp(shore, 0.45, 1.9));
                 if (t >= 1.0) return ReliefChange{};
-                const double top = sea_m + amount * (0.7 + 0.6 * noise.fbm(d * (radius / 45.0), 4) + 0.3 * (1.0 - t));
+                const double top = sea_m + amount * (0.45 + 0.6 * noise.fbm(d * (radius / 45.0), 4) + 0.3 * (1.0 - t) + 3.2 * smooth(0.05, 0.75, 1.0 - t) * std::max(0.0, noise.ridged(d * (radius / (1.5 * half + 20.0)) + Vec3{3.3, 0.2, 8.6}, 4) - 0.45));
                 const double want = g + (std::max(top, sea_m + 15.0) - g) * (1.0 - smooth(0.55, 1.0, t));
                 return ReliefChange{std::max(0.0, want - g), -40.0, 0.4 * (1.0 - t)};
             }
@@ -377,11 +409,11 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
     mid = normalize(mid);
     double far = 0.0;
     for (const Vec3 &p : path.p) far = std::max(far, angle_between(mid, p) * radius);
-    ReliefEdit out = apply_relief(grid, radius, elevation, fine, mid, far + reach_side + kWander * std::min(half, 30.0), f, limits);
+    ReliefEdit out = apply_relief(grid, radius, elevation, fine, mid, far + (cuts && order.tool != PathTool::Strait ? 1.6 : 2.4) * reach_side + kWander * std::min(half, 30.0), f, limits);
 
     // The cells along the path must drain along it (or join two seas, or stand clear of them) though
     // the path is narrower than they are: their own heights follow the floor, the drawn ground stays.
-    std::vector<int32_t> cells = path_cells(grid, order.points);
+    std::vector<int32_t> cells = path_cells(grid, points);
     std::vector<std::pair<int32_t, float>> shift;
     if (order.tool == PathTool::Valley || order.tool == PathTool::River) {
         if (reversed) std::reverse(cells.begin(), cells.end());
@@ -402,9 +434,11 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
             }
             // At the shore the sea takes the water: nothing below it needs digging.
             if (elevation[c] <= sea_m) break;
-            if (want < sea_m + 0.5 && i + 1 < cells.size()) want = std::min<double>(elevation[c], sea_m + 0.5 + 0.05 * (cells.size() - i));
+            // (and it stands clear of the sea by some metres: the sea itself rises a little when land is cut away)
+            // Ground already lower than that is filled to it, or the river would stand in it as a pond.
+            if (i + 1 < cells.size()) want = std::max(want, sea_m + 9.0 + 0.6 * (cells.size() - i));
             last = want;
-            if (want < elevation[c] - 0.01) shift.emplace_back(c, static_cast<float>(want - elevation[c]));
+            if (std::fabs(want - elevation[c]) > 0.01) shift.emplace_back(c, static_cast<float>(want - elevation[c]));
         }
     } else if (order.tool == PathTool::Strait) {
         for (int c : cells)
@@ -428,12 +462,12 @@ ReliefEdit shape_area(const HexGrid &grid, double radius, std::vector<float> &el
     const GradientNoise noise(hash64(order.seed ^ 0xA2EAull));
     // An outline with bays and headlands, never a circle.
     auto outline = [&](const Vec3 &d) {
-        const double n = noise.fbm(d * (radius / (1.1 * r)), 4);
-        return l.km(d) / (r * std::clamp(1.0 + 0.55 * n, 0.6, 1.4));
+        const double n = noise.fbm(d * (radius / (1.1 * r)), 5), broad = noise.fbm(d * (radius / (2.3 * r)) + Vec3{3.7, 8.8, 1.9}, 2);
+        return l.km(d) / (r * std::clamp(1.0 + 1.35 * n + 1.1 * broad, 0.45, 1.6));
     };
     const double around = mean_ground(grid, elevation, fine, l, r);
     ReliefFunction f;
-    double reach = 1.45 * r;
+    double reach = 2.2 * r;
     switch (order.tool) {
         case AreaTool::Basin: {
             // Sunk below its surroundings, with its rim brought up where the land would let the water out.
@@ -594,8 +628,8 @@ ReliefEdit make_crater(const HexGrid &grid, double radius, std::vector<float> &e
         const double turn = std::atan2(side, along);
         const Vec3 round{std::cos(turn), std::sin(turn), 0.0};
         // The rim scallops where its walls slumped, and is never quite round.
-        const double scallop = fine_share * (0.055 * noise.fbm(round * 1.6, 2) + 0.05 * noise.fbm(round * 5.0 + Vec3{3.0, 1.0, 7.0}, 3) +
-                               0.03 * noise.fbm(d * (radius / (0.35 * big + 3.0)), 3));
+        const double scallop = fine_share * (0.20 * noise.fbm(round * 1.6, 2) + 0.09 * noise.fbm(round * 4.0 + Vec3{3.0, 1.0, 7.0}, 3) +
+                               0.13 * noise.fbm(d * (radius / (0.35 * big + 3.0)), 4));
         const double r = std::hypot(along, side) / (big * (1.0 + scallop + lean * 0.5 * std::cos(turn - lean_turn)));
         if (r > 2.9) return ReliefChange{};
         const double rim = plan.rim_m * (1.0 + 0.45 * fine_share * noise.fbm(round * 3.0 + Vec3{9.0, 2.0, 4.0}, 3) + lean * std::cos(turn - lean_turn));
@@ -608,7 +642,7 @@ ReliefEdit make_crater(const HexGrid &grid, double radius, std::vector<float> &e
             } else {
                 const double t = std::max(0.0, (r - floor_r) / (1.0 - floor_r));
                 // Slumped walls step down in terraces.
-                const double step = t + 0.055 * std::sin(kTwoPi * terraces * t) * (1.0 - t) * smooth(0.0, 0.2, t);
+                const double step = t + 0.055 * (0.5 + 1.6 * noise.fbm(round * 1.3 + Vec3{5.0, 2.0, 8.0}, 2)) * std::sin(kTwoPi * (terraces * t + 1.6 * noise.fbm(d * (radius / (0.5 * big + 4.0)), 3))) * (1.0 - t) * smooth(0.0, 0.2, t);
                 h = bottom + plan.depth_m * std::pow(std::clamp(step, 0.0, 1.0), 1.35);
                 const double lumps = 0.6 + 0.8 * noise.ridged(d * (radius / (0.11 * big + 4.0)), 4);
                 if (plan.peak_ring) h += plan.uplift_m * lumps * std::exp(-std::pow((r - 0.42) / 0.075, 2.0)) * (0.7 + 0.5 * noise.fbm(round * 4.0, 2));

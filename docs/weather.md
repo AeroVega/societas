@@ -35,7 +35,7 @@ The graphics preset controls the number of samples. The last sample covers a fra
 
 ## Two clocks
 
-At up to 1.5 storm days a second the sky shows the world's own moment. Faster than that a storm would be over in a blink, so the sky shows a *sample*: real storms of the season now passing, played slowly, and exchanged by a slow cross-fade (`storms::ViewClock`). `weather_frame().live` says which. When time slows or stops, the sky goes back to the world's own moment.
+At up to 1.5 storm days a second the sky shows the world's own moment. Faster than that a storm would be over in a blink, so the sky shows a *sample*: real storms of the season now passing, played at 0.02 storm days per second to keep fronts from flashing across a regional view, and exchanged by a slow cross-fade (`storms::ViewClock`). `weather_frame().live` says which. When time slows or stops, the sky goes back to the world's own moment.
 
 ## The preview
 

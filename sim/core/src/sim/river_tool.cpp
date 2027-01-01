@@ -268,6 +268,41 @@ void river_moved(Society &s, SocietyWorld &world, const Species &species, double
     Ctx x{s, world, const_cast<Species &>(species), {}, now};
     refresh_outlooks(x);
     river_stories(x);
+    // Trace grievances when a moved river dries one people's fields while watering another's in contact.
+    if (!s.river_moves.empty()) {
+        const RiverMove &m = s.river_moves.back();
+        for (const int32_t lid : m.losers) {
+            const Group *loser = s.group(lid);
+            if (!loser) continue;
+            for (const int32_t gid : m.gainers) {
+                const Group *gainer = s.group(gid);
+                if (!gainer || gainer->people == loser->people) continue;
+                for (Contact &ct : s.contacts) {
+                    if (!ct.current) continue;
+                    const bool ab = ct.a == loser->people && ct.b == gainer->people;
+                    const bool ba = ct.b == loser->people && ct.a == gainer->people;
+                    if (!ab && !ba) continue;
+                    double &grudge = ab ? ct.culture.grudge_a : ct.culture.grudge_b;
+                    grudge = std::min(1.0, grudge + 0.25);
+                    RecordEntry ge;
+                    ge.years = now;
+                    ge.kind = RecordKind::Contact;
+                    ge.title = "Bitter words over the river: " + who(x, loser->people) + " and " + who(x, gainer->people);
+                    ge.text = sentence(who(x, loser->people)) + " at " + town(*loser) +
+                              " watched their river bed crack while " + who(x, gainer->people) + " sowed its new plain at " +
+                              town(*gainer) + ".";
+                    ge.cause = "Lost water and open contact turned neighbours bitter toward one another.";
+                    ge.cause_record = m.record;
+                    ge.effect = sentence(who(x, loser->people)) + " hold a grievance against " + who(x, gainer->people) + ".";
+                    ge.has_place = true;
+                    ge.place = world.grid().center(loser->cell);
+                    ge.people = loser->people;
+                    s.add(ge);
+                    break;
+                }
+            }
+        }
+    }
 }
 
 namespace detail {

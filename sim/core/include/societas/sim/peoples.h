@@ -114,6 +114,12 @@ constexpr double kMinVoyagers = 40.0;    // a boatload at least
 constexpr double kPortCooldownYears = 25.0;  // a port sends a fleet at most once a generation
 constexpr int kPerYear = 2;              // fleets that sail in a year, across all peoples
 constexpr double kSailChance = 0.35;     // a crowded port with boats sails in a given year with this chance (seeded)
+// Voyages of contact: now and then a sailing people's port puts out to see who lives on the other shores within
+// its reach. A meeting over the sea lasts while ships keep coming.
+constexpr double kEnvoyChance = 0.1;     // a sailing people sends such a voyage in a given year with this chance (seeded)
+constexpr int kEnvoysPerYear = 3;        // such voyages in a year, across all peoples
+constexpr double kSeaHoldYears = 40.0;   // and a meeting over the sea lapses when none has sailed for this long
+constexpr double kReunionYears = 200.0;  // near kin out of touch this long are meeting again (once for a people)
 }  // namespace voyages
 
 // Sprint 9: war. A raid is a season's grab at a neighbour's stores; a war is
@@ -192,6 +198,9 @@ struct Contact {
     std::vector<int32_t> path;      // its cells, from group_a's to group_b's
     double met_years = 0.0;
     bool current = true;            // within reach at the last count
+    bool sea = false;               // they reach each other by ships, not overland (saved in the appendix)
+    double seen_years = -1e9;       // when they last reached each other
+    int32_t reunions = 0;           // 1 once they have found each other again after a long time apart
     ContactState state = ContactState::Met;
     double last_trade_years = -1e9, last_raid_years = -1e9;
     double food_ab = 0.0, food_ba = 0.0;  // food carried this year (person-years), a to b and b to a

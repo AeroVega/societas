@@ -57,10 +57,7 @@ struct Bowl {
 };
 
 LakeShore shore_at(const Bowl &b, const LakeWater &water, const GradientNoise &noise, const Vec3 &d) {
-    int ids[3];
-    double w[3];
-    cell_weights(*b.grid, d, ids, w);
-    return lake_shore(water, noise, d, ids, w);
+    return lake_shore(water, noise, d, blend_cells(*b.grid, water.cell_km / kR, d));
 }
 
 }  // namespace

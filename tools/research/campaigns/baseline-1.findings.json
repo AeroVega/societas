@@ -1,0 +1,275 @@
+{
+ "title": "What Societas histories look like today",
+ "under": "Research campaign baseline-1. {done} of {total} runs measured on Tachi, December 30, 2026. The game's rules are those of Phase 8, unchanged. This page supplies evidence; you decide what a better history is.",
+ "lead": "Farming and village life begin in year {{full | milestone:half_farm | median}} in the typical world, and then people stay put. By year 500 they have ever lived in {{full | exploration.regions.home.ever + exploration.regions.strait.ever / exploration.regions.home.reachable + exploration.regions.strait.reachable @ 500 | median share}} of the land they could walk or paddle to.",
+ "tiles": [
+  {
+   "value": "{{full | milestone:half_farm | median}}",
+   "says": "the year half of all people farm, in the median world. No world took longer than year {{full | milestone:half_farm | max}}"
+  },
+  {
+   "value": "{{full | exploration.regions.home.ever + exploration.regions.strait.ever @ 500 | median}}",
+   "says": "regions ever lived in by year 500, median world. Within reach: {{full | exploration.regions.home.reachable + exploration.regions.strait.reachable @ 500 | median}}"
+  },
+  {
+   "value": "{{full | cultures.peoples @ 500 | median}}",
+   "says": "people (one culture) in the median world at year 500"
+  },
+  {
+   "value": "{{full | supply.copper.facts.bed_km_median @ 500 | median}} km",
+   "says": "from a settled place to the nearest copper, median, year 500"
+  },
+  {
+   "value": "{{full | milestone:workshop | count}}",
+   "says": "worlds have workshops while watched, half of them by year {{full | milestone:workshop | median}}. None has steam"
+  }
+ ],
+ "answer": [
+  "The early history you described, with wide habitation first and farming later, does not happen in any of the 30 worlds. The stages are in the game: bands, camps, settled gatherers and farmers. The first three last about a year.",
+  "Spread then waits for crowding. A village sends people out only once it has more hands than land. Fields make so much room that the median village at year 500 uses {{full | subsistence.crowding.median @ 500 | median share}} of its land's work. The world's first 150 years are a few villages growing into large ones.",
+  "Most later gaps follow from that. Copper and coal lie far beyond where anyone lives, one people rarely becomes two, and worlds differ in their land far more than in how people live.",
+  "Late history is less certain. No full-resolution run got past year 1,000. On the coarse grid, which makes different worlds, {{screen | population.total @ 1000 | n}} of 30 were measured at year 1,000 and two reached year 1,800."
+ ],
+ "decide": "What to read first: the scorecard, the first three bottlenecks, then the questions at the end.",
+ "run": [
+  "Every run asked for 1,800 years and had 110 seconds of one processor, the limit Tachi was commissioned at. 66 of the 68 used up that time first. They are **censored**: measured in full up to a year, and silent about later. Two coarse worlds finished. None failed, and none was left out for being slow.",
+  "The full-resolution set is the game's own planet. The coarse screen gets further in the same time, but its worlds are different ones, with larger villages and more people. It hints at what may come later and never stands in for the full set.",
+  "Measuring does not change a history. On Tachi, three runs of world 1 gave the same state hash with the measuring build as with the plain Phase 8 build, at years 50 and 200 on the coarse grid and at year 200 on the middle one. At full resolution the same was checked on Laconia at years 50, 200 and 500, and native tests hold it."
+ ],
+ "censoring": "Worlds with more people run slower and are cut short sooner. The worlds still measured at a late year are therefore the smaller ones. Read any late figure with its count of worlds.",
+ "scorecard": "I drafted them from your design direction before the runs, to give the evidence something to be read against. “Inside” does not mean good and “below” does not mean broken. Change any of them.",
+ "histories": [
+  "People grow from 300 to a median of {{full | population.total @ 500 | median}} by year 500 (from {{full | population.total @ 500 | range}}). The curve bends near year 200, when the first villages fill their land.",
+  "Settled places stay at a handful for two centuries, {{full | settlements.villages @ 200 | median}} in the median world at year 200, then rise to {{full | settlements.villages @ 500 | median}} by year 500."
+ ],
+ "lifeways": [
+  "Nearly everyone farms from year 2 on. At year 500, {{full | subsistence.band.foraging.people + subsistence.band.farming.people + subsistence.band.herding.people + subsistence.camp.foraging.people + subsistence.camp.farming.people + subsistence.camp.herding.people / population.total @ 500 | median share}} of people live in bands and camps, and {{full | subsistence.village.foraging.people + subsistence.village.herding.people / population.total @ 500 | median share}} in settled places that do not farm. Grain is {{full | subsistence.food_share.grain @ 500 | median share}} of all food.",
+  "Mobile people reappear around years 150 to 300 because each new place begins as a band, camps, and settles within a few years. They are farmers on the way to a new village, more than a way of life of their own.",
+  "The engine has no state for a yearly round between the same seasonal camps. It has caches a band can come back to, and in the median world nobody had come back to one by year 500 ({{full | subsistence.camps.returns_to_cache @ 500 | nonzero}} worlds had any)."
+ ],
+ "maps": [
+  "How far people get hardly depends on how much land there is. By year 500 they had lived in {{full | exploration.regions.home.ever + exploration.regions.strait.ever @ 500 | range}} regions, in worlds with {{full | exploration.regions.home.reachable + exploration.regions.strait.reachable @ 500 | range}} within reach.",
+  "Only the smallest homelands, of 5 or 6 regions, are full by year 500. On large ones people hold one corner."
+ ],
+ "milestones": [
+  "Order matters more than dates here. Farming, villages and councils of elders come within ten years, and the first trade in year {{full | milestone:trade | median}} in the median world. Little is new for the century after that. Then sailing, towns and sickness come close together."
+ ],
+ "knowledge": [
+  "Knowing spreads well. In the median world {{full | cultures.practices.ever_known @ 500 | median}} of 51 practices have been known by year 500 and {{full | cultures.practices.ever_used @ 500 | median}} used. Most are used as soon as they are known, because people work out only what would be worth doing where they are.",
+  "The practices that let gatherers live well in one place (weirs, tended land, smoke-houses, gardens) arrive two to five centuries after farming. They cannot offer an alternative to it.",
+  "A craft had been forgotten somewhere in {{full | milestone:craft_lost | count}} full-resolution worlds when their runs stopped. On the coarse screen, watched for longer, it happens in {{screen | milestone:craft_lost | count}}."
+ ],
+ "supply": [
+  "Each chart follows a chain from the ground to use and shows how many settled places get past each step. The biggest drop is the first broken link.",
+  "At full resolution copper and coal fail at the first step nearly everywhere: no bed to dig and nobody in the trade network who digs. Iron gets a little further in some worlds. On the coarse screen at year 1,000, copper still has no bed in most worlds. Iron has moved on: diggers are linked, and what arrives is mostly too little for a smith.",
+  "Food is the chain that works. Nearly every settled place is fed, and hunger is local and short.",
+  "Workshops need a town, weaving or iron, and a way to count value. All of those come early, so workshops do too. At full resolution they all make cloth, because no place works iron yet."
+ ],
+ "health": [
+  "Histories have small setbacks. In the median world {{full | health.years_falling / health.years_counted @ 500 | median share}} of years up to 500 end with fewer people, and the worst single year costs {{full | health.worst_yearly_fall @ 500 | median share}}. The worst in any world is {{full | health.worst_yearly_fall @ 500 | max share}}.",
+  "Of the deaths the engine counts, sickness is {{full | health.sickness.flux_deaths + health.sickness.fever_deaths + health.sickness.filth_deaths / health.deaths @ 500 | median share}} by year 500 in the median world (range {{full | health.sickness.flux_deaths + health.sickness.fever_deaths + health.sickness.filth_deaths / health.deaths @ 500 | range share}}). Hunger and storms are the rest. It does not count ordinary deaths apart from births, so no life expectancy or death rate can be given."
+ ],
+ "outliers": [
+  "Averages hide these. Choose a world to follow it through every chart and see its map."
+ ],
+ "ranking": [
+  "Ranked by how early each one binds and how much of the later history waits on it. That order is my judgement; the numbers are measured. **Absent** means the rules hold nothing that could produce the outcome. **Works, but** means the rule exists and fires in some worlds."
+ ],
+ "bottlenecks": [
+  {
+   "title": "Farming begins almost at once",
+   "kind": "Absent: a slow beginning",
+   "strength": "strong, 30 of 30 worlds",
+   "seen": "Half of all people farm by year {{full | milestone:half_farm | median}} in the median world, and by year {{full | milestone:half_farm | max}} in the slowest.",
+   "matters": "It leaves no time for bands to fill the land, for camps to mean anything, or for settled life without fields. The order you asked for cannot happen.",
+   "cause": "A village that has come through one lean season sows as soon as its fields would feed 1.45 times its people (`survival.cpp`). If a crop grows wild nearby, that is true in year 2. Nothing asks for experience, need or generations. Raising the 1.45 would delay some places, but the rule has no notion of slow uptake.",
+   "unknown": "Whether a higher bar alone gives a believable order, or only moves the same jump to a later year."
+  },
+  {
+   "title": "A village waits about 150 years before anyone leaves",
+   "kind": "Works, but late",
+   "strength": "strong, 30 of 30 worlds, and read in the code",
+   "seen": "The median world had founded {{full | exploration.founded.daughters + exploration.founded.pioneers @ 150 | median}} new place by year 150 and {{full | exploration.founded.daughters + exploration.founded.pioneers @ 500 | median}} by year 500. At year 500 only {{full | exploration.frontier.crowded / exploration.frontier.settled @ 500 | median share}} of settled places are crowded enough to send anyone.",
+   "matters": "Spread moves in slow pulses, and people pile up instead: every world has a town by year 500, half of them by year {{full | milestone:town | median}}.",
+   "cause": "Ordinary parties, pioneers and voyagers all leave only from a crowded village (`kSplitCrowding` 1). Sowing gives a new village room for some 50 times its people. At 2.5% growth a year (`kGrowthFarming`), filling it takes about 150 years. About a quarter of all foundings slip in earlier: a camp that settles counts as crowded until it sows, and sends a party out in that one season.",
+   "unknown": "The 50 times and 150 years are worked out from the rules and one world's log (world 1), not measured in every world."
+  },
+  {
+   "title": "Crowded villages rarely find land beside them",
+   "kind": "Works, but often blocked",
+   "strength": "strong for the pattern, partial for the cause",
+   "seen": "Of the crowded places at year 500, {{full | exploration.frontier.found_no_land / exploration.frontier.crowded @ 500 | median share}} had looked and found nothing (median world), while most of the reachable land was empty.",
+   "matters": "Empty land a few hundred kilometres off might as well not exist. The frontier moves only through a few long journeys.",
+   "cause": "An ordinary party looks 3 cells out, about 85 km (`kSplitReach`). Pioneers go up to 18 days (`kPioneerCost`), but at most 2 parties a year leave in the whole world (`kPioneersPerYear`), however many people there are. After a failed search a village waits 5 to 40 years. Very large villages also need a site that would feed 45% of them.",
+   "unknown": "How much each rule holds back. The measurements show that places wait, not which limit they met. The yearly cap can only bind in the busiest worlds."
+  },
+  {
+   "title": "Nobody travels unless crowded or hungry",
+   "kind": "Absent: moving on for its own sake",
+   "strength": "strong in the code, indirect in the runs",
+   "seen": "Bands and camps hold {{full | subsistence.band.foraging.people + subsistence.band.farming.people + subsistence.band.herding.people + subsistence.camp.foraging.people + subsistence.camp.farming.people + subsistence.camp.herding.people / population.total @ 200 | median share}} of people at year 200 and {{full | subsistence.band.foraging.people + subsistence.band.farming.people + subsistence.band.herding.people + subsistence.camp.foraging.people + subsistence.camp.farming.people + subsistence.camp.herding.people / population.total @ 500 | median share}} at year 500. They move camp, but never divide.",
+   "matters": "In your direction, mobile people fill the continents. Here a band can only become a village.",
+   "cause": "Only settled groups can found others. A band moves for food, cold or flood, and settles after one good winter.",
+   "unknown": "What a dividing band would cost in run time. More groups are slower to simulate."
+  },
+  {
+   "title": "Narrow water waits for ocean sailing",
+   "kind": "Works, but late",
+   "strength": "moderate: 15 worlds crossed one",
+   "seen": "The first settlement over 100 km of water or less comes in {{full | milestone:strait_crossing | count}} worlds, the earliest in year {{full | milestone:strait_crossing | min}}. The first over more than 320 km comes in {{full | milestone:ocean_crossing | count}}, from year {{full | milestone:ocean_crossing | min}}. No world settled across a strait before it had learned to sail the open sea.",
+   "matters": "You asked for straits early and oceans rarely. Here both arrive together, through the same rule. World 9 shows what a strait can be worth: a homeland of 13 regions beside a landmass of over a thousand.",
+   "cause": "Settling by boat needs a crowded port of 150 people, 20 years of boats, and the learned skill of sailing out of sight of land. That skill at once allows about 320 km. No separate rule covers a paddle across a visible strait.",
+   "unknown": "In how many worlds a strait would have been used early. Only some start near one."
+  },
+  {
+   "title": "One people stays one people",
+   "kind": "Works, but late",
+   "strength": "strong, 30 worlds",
+   "seen": "The median world still has {{full | cultures.peoples @ 500 | median}} people at year 500; a second appears by year {{full | milestone:second_people | median}} in half the worlds. Every people at year 500 lives by farming.",
+   "matters": "Without a second people there is no trade between cultures, no borrowing, no war or alliance. Differences between cultures cannot show.",
+   "cause": "A new people needs 100 years out of touch and 50 of living differently. Places within 10 days of each other never count as apart, and slow, connected spread rarely leaves anyone apart.",
+   "unknown": "Whether faster spread alone would fix it. It should help, but that is a guess."
+  },
+  {
+   "title": "Metal lies where nobody lives",
+   "kind": "Works, but rare",
+   "strength": "strong at full resolution to year 600; coarse screen after that",
+   "seen": "At year 500 the median settled place is {{full | supply.copper.facts.bed_km_median @ 500 | median}} km from copper and {{full | supply.iron.facts.bed_km_median @ 500 | median}} km from iron. Copper is dug in {{full | milestone:copper_dug | count}} worlds while watched, iron in {{full | milestone:iron_dug | count}}. At year 600 no place uses either. World 13 used copper in two or three places around year 500 and had stopped by 600; world 3 used it in five at year 750.",
+   "matters": "Tools, smiths, water-driven forges and everything after them rest on this.",
+   "cause": "Mostly spread: beds exist on the reachable land (a median of {{full | supply.copper.facts.beds @ 500 | median}} cells of copper) but people live in one corner. Where someone does dig, the next steps fail: goods lose too much on the way, and a smith needs 15% of the village's want (`kMetalFrom`).",
+   "unknown": "How the chain would do if people lived near the beds. Fix spread first, then measure this again."
+  },
+  {
+   "title": "Cloth workshops come early and everywhere",
+   "kind": "Works, and common",
+   "strength": "strong, 30 worlds",
+   "seen": "Workshops stand in {{full | milestone:workshop | count}} worlds, half of them by year {{full | milestone:workshop | median}}. No world has steam, rail or steamers.",
+   "matters": "You asked for industry to be exceptional after a few thousand years. Machines are; workshops are not. You may see that as fine: they are hand weaving in towns.",
+   "cause": "They need 1,000 people in one place, weaving and a way of counting value. The first two follow from villages growing large before anyone leaves.",
+   "unknown": "Whether workshops would come later if towns did."
+  }
+ ],
+ "resolution": [
+  "The same seed on a coarser grid is another world. On the six seeds run on every grid, coarser worlds have more people in fewer, larger places: about four times as many people on the coarse screen as at full resolution. They spread over a similar share of the land, though the thirty coarse worlds together spread faster than the thirty full ones. This is why no figure here pools the sets."
+ ],
+ "parameters": "These are the numbers in the rules most likely to matter to the bottlenecks above, read from the Phase 8 source by a script, with their lines. An unnamed one is written directly into a rule.",
+ "plan": [
+  "None of this has been run. Each line would be its own declared campaign, after you have chosen which outcomes matter. One setting on 30 full-resolution worlds takes Tachi about an hour."
+ ],
+ "experiments": [
+  {
+   "name": "1. When farming pays",
+   "varies": "The two sowing bars in `survival.cpp`: fields against people (1.45) and against wild food (0.7)",
+   "range": "1.45, 3, 6, 12; and 0.7, 1, 1.5, 3",
+   "reads": "Year half of people farm; land lived in by then; settled people without fields",
+   "risks": "Fewer people and towns; worlds that never farm; places that starve"
+  },
+  {
+   "name": "2. When people leave",
+   "varies": "`kSplitCrowding`, with `kSplitCooldownYears`",
+   "range": "1, 0.5, 0.25, 0.1; and 10, 5 years",
+   "reads": "Land lived in at years 200 and 500; size of places; towns",
+   "risks": "Many tiny villages; slower game; later towns and crafts"
+  },
+  {
+   "name": "3. How far they look",
+   "varies": "`kSplitReach`, `kPioneerCost`, `kPioneersPerYear`",
+   "range": "3, 4, 6 cells; 18, 27, 36 days; 2, 4, 8 parties",
+   "reads": "Crowded places that found no land; share of land lived in; number of peoples",
+   "risks": "Scattered places too far apart to trade"
+  },
+  {
+   "name": "4. Straits before oceans",
+   "varies": "`kMinBoatPeople`, `kBoatYears`, `kLearnYears`",
+   "range": "150, 75, 40 people; 20, 10, 5 years; 1,200, 2,400 years",
+   "reads": "Year of the first strait and ocean crossings, and the gap between them",
+   "risks": "Distant islands filled early"
+  },
+  {
+   "name": "5. Living without fields",
+   "varies": "`kForageDensity`, `kWaterDensity`, `kGrowthForaging`",
+   "range": "0.25, 0.35, 0.5; 0.2, 0.4, 0.8 people a km²; 1%, 1.5%, 2% a year",
+   "reads": "People in bands, camps and settled places without fields; peoples who do not farm",
+   "risks": "Farming never worth it; too many bands to simulate"
+  },
+  {
+   "name": "6. Becoming two peoples",
+   "varies": "`kTouchCost`, `kApartYears`",
+   "range": "10, 7, 5 days; 100, 50 years",
+   "reads": "Peoples at year 500; how unlike they are; contacts",
+   "risks": "Peoples that differ in name only; more war"
+  },
+  {
+   "name": "7. Metal, after spread",
+   "varies": "`kLinkReach`, `kMinDelivered`, `kMetalFrom`",
+   "range": "16, 24, 32 days; 0.4, 0.3, 0.2; 0.15, 0.1",
+   "reads": "First broken link for copper and iron; places using them",
+   "risks": "Metal everywhere, and geography no longer matters"
+  }
+ ],
+ "plan_rules": [
+  "**Same worlds in every arm.** The baseline's 30 seeds, compared world by world. A difference smaller than the usual spread between matched worlds is reported as no difference.",
+  "**One change at a time first,** drawn as sensitivity charts: the setting across, each outcome up.",
+  "**Then pairs,** as heatmaps, for the settings that moved something. Experiments 1 and 2 surely interact and should be the first pair.",
+  "**Trade-offs shown, not scored.** Each outcome you care about against what it costs, one dot for each setting. No single number and no winner picked by a program.",
+  "**Held-out worlds.** Seeds 2001 to 2012 have not been looked at. The setting you prefer is checked on them once, at the end.",
+  "**Some goals need new rules, not new numbers:** a slow uptake of farming, bands that divide, and short crossings by paddle. Experiments 1 to 4 show how far numbers alone can go."
+ ],
+ "longer": [
+  "**What a whole history needs.** One planning run on Laconia, outside this campaign, took world 1 to year 1,800 at full resolution: 744 seconds of processor time and 1,435 MB of memory. Tachi needs about 2.6 times the processor time, so about 33 minutes. Memory passes Tachi's 1 GiB limit at about year 1,300.",
+  "**So checkpoints alone are not enough.** Saving, stopping and carrying on in 120-second pieces would keep the time limit, and it would reach about year 1,300 within the memory limit. It also needs proof that a resumed world ends exactly like an unbroken one, and room for saves of 60 to 150 MB.",
+  "**My proposal, for your approval.** Commission longer jobs: the same two threads, one-processor quota, five sensors, 80 °C stop, no turbo and no swap, with 2 GiB of memory. Lengthen in steps of 5, 10, 20 and 40 minutes, reading temperature and fans at each, and stop at the first that does not level off. Then run the six historical worlds to year 1,800, about 3.5 hours. Tachi has 15 GB of memory, and the hottest reading in this campaign is in the table above.",
+  "Nothing was raised for this campaign, and nothing will be without your word."
+ ],
+ "limits": [
+  "Full-resolution results stop between years 600 and 1,000. This page cannot say what the full planet looks like at year 1,000 or 1,800. The Phase 8 report has six worlds at year 1,800 from Laconia; it is older evidence, not pooled here.",
+  "Coarse-screen results are about coarse worlds. Even their direction may differ at full resolution.",
+  "Nobody plays in these worlds. They say nothing about miracles, challenges or how a history feels.",
+  "Thirty worlds is enough to see what always or almost never happens. It is not enough to pin down a rare event: 0 of 30 still allows about 1 world in 9.",
+  "Parts of worlds 1 and 22 were known before the proposed ranges were drafted.",
+  "“Reachable” means the home landmass and land over water of at most 100 km, by way of any habitable land. A region counts if a quarter of it could feed 0.04 people a km². Another definition would change the shares, though not the counts of regions lived in.",
+  "A settled place is a district about 28 km across. A “village” of 5,000 people is one district and its hamlets.",
+  "The first broken link is where a chain stops today. Mending it would show the next one.",
+  "One definition was reworded after the runs: “founded by bands” counts places whose parent had still been a camp the year before. The number did not change.",
+  "Tachi runs Linux. The same seed drifts slightly from a Windows game, by 0.8% at year 200."
+ ],
+ "questions": [
+  "When should half the world be farming: after 500 years, 1,500, never in some worlds?",
+  "How much of a continent should be lived in before that? The draft says half.",
+  "Which of the proposed ranges do you approve, change or drop?",
+  "May I plan new rules for slow farming, dividing bands and short crossings, or should numbers be tried first?",
+  "Are early cloth workshops the kind of industry you want to be rare?",
+  "Do you approve the longer-job commissioning, with 2 GiB of memory?",
+  "Where should the evidence be backed up? Its only copy is on Laconia."
+ ],
+ "evidence": [
+  "The manifest, every work unit, every attempt and this page are on Laconia in `%LOCALAPPDATA%\\societas\\research-queue`: the campaign in `campaigns\\baseline-1`, the results in `jobs`, the worker builds in `builds`. **That is the only full copy.** Tachi keeps its own copy of each result until its folder is cleaned; nothing else backs it up, and no backup place has been approved.",
+  "Beside this page are `units.csv`, `samples.csv`, `milestones.csv`, `practices.csv`, `regions.csv`, `figures.csv`, `scorecard.json`, `parameters.json` and `results.json`."
+ ],
+ "six_maps": [
+  [
+   9,
+   "A small homeland, with a continent over a strait."
+  ],
+  [
+   7,
+   "A homeland full by year 500. Some leave over the ocean from year 328."
+  ],
+  [
+   110,
+   "The most land within reach, and one corner used."
+  ],
+  [
+   13,
+   "The most people at year 500."
+  ],
+  [
+   103,
+   "The most peoples at year 600."
+  ],
+  [
+   117,
+   "A small island. Its people leave by sea."
+  ]
+ ]
+}

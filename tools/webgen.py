@@ -15,7 +15,7 @@ WEB = ROOT / "sim" / "core" / "data" / "technology.toml"
 OUT = ROOT / "build" / "gen" / "societas_web.inc"
 CARRY = ["sight", "taught", "kept"]
 LACK = {"land": "Land", "material": "Material", "accord": "Accord", "hands": "Hands"}
-ENTRY = {"id", "name", "short", "does", "grade", "carry", "hands", "works", "roams", "needs", "routes", "gives", "uses", "asks",
+ENTRY = {"id", "name", "short", "does", "grade", "carry", "hands", "saves", "works", "roams", "needs", "routes", "gives", "uses", "asks",
          "verb", "works_name", "fits", "said", "lapse"}
 MOST = {"needs": 4, "routes": 4, "push": 4, "uses": 4, "asks": 4, "gives": 4, "alternatives": 4}   # culture_web.h
 # Voices never address the player or speak of gods or prayer (chronicles_test.cpp).
@@ -36,8 +36,8 @@ def problems(web):
     ids = [e.get("id", "?") for e in web["entry"]]
     if len(set(ids)) != len(ids):
         bad.append("two entries share an id")
-    if len(ids) > 32:
-        bad.append("more than 32 entries: GroupCulture::known holds 32 bits")
+    if len(ids) > 255:
+        bad.append("more than 255 entries: an annal holds its practice in one byte, 255 for none")
 
     def need(where, text):
         for t in text.split("|"):
@@ -59,6 +59,8 @@ def problems(web):
             continue
         if not 0 <= e["grade"] < len(web["years"]) or e["carry"] not in CARRY or e["hands"] <= 0:
             bad.append(f"{where}: bad grade, carry or hands")
+        if not 0 <= e.get("saves", 0) <= 0.5:
+            bad.append(f"{where}: bad saves")
         for n in e.get("needs", []):
             need(where, n)
         for r in e["routes"]:
@@ -134,7 +136,7 @@ def tables(web):
         lapse = ", ".join(quote(e["lapse"].get(k, "")) for k in LACK)
         o.append(f"    {{{quote(e['id'])}, {quote(e['name'])}, {quote(e['short'])},\n     {quote(e['does'])},\n     {quote(e['verb'])}, "
                  f"{quote(e['works_name'])}, {quote(e['fits'])},\n     {quote(e.get('said', ''))},\n     {{{lapse}}},\n     {e['grade']}, "
-                 f"{CARRY.index(e['carry'])}, {float(e['hands'])}f, {'true' if e.get('works') else 'false'}, {'true' if e.get('roams') else 'false'},\n     {needs(e.get('needs', []))},\n     "
+                 f"{CARRY.index(e['carry'])}, {float(e['hands'])}f, {float(e.get('saves', 0))}f, {'true' if e.get('works') else 'false'}, {'true' if e.get('roams') else 'false'},\n     {needs(e.get('needs', []))},\n     "
                  f"{len(e['routes'])}, {{{routes}}},\n     {weights(e.get('gives', {}), means)},\n     {weights(e['uses'], signals)},\n     "
                  f"{len(e.get('asks', []))}, {{{', '.join(str(signals.index(s)) for s in e.get('asks', []))}}}}},")
     return "\n".join(o + ["};", ""])

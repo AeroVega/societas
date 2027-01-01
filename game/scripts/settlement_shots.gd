@@ -14,11 +14,13 @@
 # The views file is {"shots": [{"name": n, "group": id or "dir": [x, y, z], "km": camera distance,
 # "heading": deg, "tilt": deg above the horizon, "sun": [bearing deg, height deg], "map": true}]}.
 # "lat" and "lon" (deg) name a place too. "ui": true keeps the interface, and "panel" opens one of its readings,
-# "page" the page of the settlement of that name, "open" any page of the workspace, with its arguments in "about";
+# "page" the page of the settlement of that name, "open" any page of the workspace, with its arguments in "about"
+# ("press": a button on it, "scroll": pixels down it);
 # "clock" holds the drift of the weather at that many seconds. "forecast": tool holds weather over the place (or
 # over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
 # "animal": a species' id looks at its nearest herd, and "lens" narrows the view so many times.
 # "cost": seconds, measures frames with the animals and without them instead of taking a picture.
+# "until": the world runs on to that year first. "film" with "speed" lets it run on, at that speed, meanwhile.
 # "film": seconds and "to": {km, heading, tilt} film a move from the view to that pose, 30 pictures a second.
 # With "auto_tilt" the camera tips as the wheel would tip it.
 # A "trouble" without a forecast is a place like any other.
@@ -47,6 +49,7 @@ const CaptureLog := preload("res://scripts/capture_log.gd")
 var main: Node
 var tree: SceneTree
 var dir := ""
+var _wonder_maps: Array = []    # as they last were drawn
 
 
 func run(main_node: Node, opts: Dictionary) -> int:
@@ -213,9 +216,9 @@ func _lapse(v: Dictionary) -> void:
 
 
 # Runs the world on, for another season or a later age of the same places.
-func _advance(years: float, keep: String) -> bool:
+func _advance(years: float, keep: String, by_season := false) -> bool:
 	var until := float(main.state.get("era_years", 0.0)) + years
-	var fast := years > 4.0
+	var fast := years > 4.0 and not by_season
 	var developer: bool = Game.settings.developer_mode
 	if fast:   # decades at Chronicles' own speed would take most of an hour
 		await _uncap()
@@ -254,11 +257,16 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		if v.has("forecast"):
 			await _forecast_shot(v)
 			continue
+		if v.has("until") and float(v["until"]) > float(main.state.get("era_years", 0.0)) and not await _advance(float(v["until"]) - float(main.state.get("era_years", 0.0)), "", true):
+			return 1
 		var at := _place_of(v) if not v.has("animal") else await _animal_of(v)
 		if at == Vector3.ZERO:
 			printerr("settlement shots: no place for ", v["name"])
 			continue
 		main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		main.wonders.flood_hold = float(v.get("flood", -1.0))
+		main.wonders.settle()
+		main.wonders.hidden_for_test = bool(v.get("plain", false))
 		var heading := deg_to_rad(float(v.get("heading", 0.0)))
 		if v.get("at", "") == "port":
 			main.rig.frame(at, 2.0 / _planet_km(), heading, deg_to_rad(40.0))
@@ -271,6 +279,24 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			var f := RegionView.frame_at(at)
 			var out: Vector3 = (port["pier_tip"] as Vector3) - (port["quay_pos"] as Vector3)
 			heading += atan2(out.dot(f[2]), out.dot(f[1]))
+		elif v.get("at", "") == "mill":
+			main.rig.frame(at, 2.0 / _planet_km(), heading, deg_to_rad(40.0))
+			await _settle(at)
+			var stood: Array = main.society_view.places.town_layouts.get(int(v["group"]), {}).get("mills", [])
+			if stood.size() <= int(v.get("nth", 0)):
+				printerr("settlement shots: no mill for ", v["name"])
+				continue
+			at = stood[int(v.get("nth", 0))]
+			main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		elif v.get("at", "") == "civic" or v.get("at", "") == "works":
+			main.rig.frame(at, 2.0 / _planet_km(), heading, deg_to_rad(40.0))
+			await _settle(at)
+			var seen_at: Dictionary = main.society_view.places.town_layouts.get(int(v["group"]), {}).get(String(v["at"]), {})
+			if not seen_at.has(v.get("what", "well")):
+				printerr("settlement shots: nothing of that kind for ", v["name"], " (there is ", seen_at.keys(), ")")
+				continue
+			at = seen_at[v.get("what", "well")]
+			main.sun_hold = _sun_of(at, v.get("sun", SUN))
 		elif v.get("at", "") == "fall":
 			var falls: Array = main.sim.waterfalls_near(at, 3000.0).filter(func(w: Dictionary) -> bool: return w["to_sea"] == v.get("sea", false))
 			if falls.is_empty():
@@ -322,6 +348,16 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 				if about.has("species") and about["species"] is String:
 					about["species"] = main.sim.wildlife_index(about["species"])
 				main.ui.shell.open(v["open"], about)
+			# A tab of that page ("press": its words) and how far down it is read ("scroll": pixels).
+			if v.has("press"):
+				await tree.create_timer(0.5).timeout
+				for b in main.ui.shell.find_children("*", "Button", true, false):
+					if b.text == v["press"]:
+						b.pressed.emit()
+						break
+			if v.has("scroll"):
+				await tree.create_timer(0.5).timeout
+				main.ui.shell._scroll.scroll_vertical = int(v["scroll"])
 		else:
 			_hide_marks(bool(v.get("map", false)))
 		main.flow_time = float(v.get("clock", 30.0))
@@ -340,6 +376,10 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			await _lapse(v)
 		else:
 			await _picture(String(v["name"]))
+			if v.has("group"):
+				var street: StreetLife = main.society_view.town_activity.street
+				print("STREET %s shows %d: %s, %d people, set in %.1f ms" % [v["name"], street.focus, str(street.reading), street.folk, street.set_ms])
+			print("VIEW ", v["name"], " ", ViewLine.of(main))      # to go there again: the developer panel and the flash check read it
 	return 0
 
 
@@ -418,6 +458,11 @@ func _film(v: Dictionary, at: Vector3) -> void:
 	var to: Dictionary = v.duplicate()
 	to.merge(v.get("to", {}), true)
 	var count := int(float(v["film"]) * 30.0)
+	var street: StreetLife = main.society_view.town_activity.street
+	street.start_over()   # the same people at the same steps in every run
+	if v.has("speed"):    # the world runs on meanwhile
+		main.sim.set_speed(int(v["speed"]))
+		main.set_paused(false)
 	for i in count:
 		await tree.process_frame
 		var u := smoothstep(0.0, 1.0, i / float(count - 1))
@@ -431,9 +476,11 @@ func _film(v: Dictionary, at: Vector3) -> void:
 		main.flow_time += 1.0 / 30.0
 		main.air.film_step = 1.0 / 30.0
 		main.wildlife.drive = 1.0 / 30.0
+		main.society_view.town_activity.drive = 1.0 / 30.0
 		await RenderingServer.frame_post_draw
 		main.air.film_step = 0.0
 		main.wildlife.drive = 0.0
+		main.society_view.town_activity.drive = 0.0
 		var img: Image = main.get_viewport().get_texture().get_image()
 		if img.get_width() != WIDTH or img.get_height() != HEIGHT:
 			img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
@@ -442,18 +489,30 @@ func _film(v: Dictionary, at: Vector3) -> void:
 			await tree.process_frame   # the land goes on loading between two pictures, as it would in play
 	main.air.film_step = -1.0
 	main.wildlife.drive = -1.0
+	main.society_view.town_activity.drive = -1.0
+	if v.has("speed"):
+		main.set_paused(true)
+	print("STREET %s shows %d: %s, %d people" % [v["name"], street.focus, str(street.reading), street.folk])
 	print("filmed %s, %d pictures" % [v["name"], count])
 
 
 # What the animals in view cost: "cost" seconds with them and without them by turns, four times over, to one line.
+# With "of": "street" it is the people of the village street (street_life.gd) against the plain walkers.
 func _cost(v: Dictionary) -> void:
 	var view: RID = main.get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(view, true)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var street: StreetLife = main.society_view.town_activity.street
+	var of_street: bool = v.get("of", "") == "street"
+	if of_street:
+		main.society_view.town_activity.drive = 1.0 / 60.0   # they walk, though time is stopped
 	var got := {false: [[], [], []], true: [[], [], []]}   # hidden or not: frame, CPU and GPU ms
 	for turn in 8:
 		var hidden := turn % 2 == 1
-		main.wildlife.hidden_for_test = hidden
+		if of_street:
+			street.hidden_for_test = hidden
+		else:
+			main.wildlife.hidden_for_test = hidden
 		for _i in 90:
 			await tree.process_frame   # herds stand again, and the last turn's frames leave the queue
 		var until := Time.get_ticks_msec() + int(float(v["cost"]) * 1000.0)
@@ -466,6 +525,8 @@ func _cost(v: Dictionary) -> void:
 			got[hidden][2].append(RenderingServer.viewport_get_measured_render_time_gpu(view))
 			last = now
 	main.wildlife.hidden_for_test = false
+	street.hidden_for_test = false
+	main.society_view.town_activity.drive = -1.0
 	for _i in 30:
 		await tree.process_frame
 	var drawn := 0
@@ -477,7 +538,7 @@ func _cost(v: Dictionary) -> void:
 			var ms: Array = got[hidden][k]
 			ms.sort()
 			cells.append("%s %.2f / %.2f / %.2f" % [["frame", "cpu", "gpu"][k], ms[ms.size() / 2], ms[int(ms.size() * 0.95)], ms[int(ms.size() * 0.99)]])
-		print("WILDLIFE cost %s, %s (%d in herds near): median / 95%% / 99%% ms: %s over %d frames" % [
+		print("COST %s, %s (%d animals in herds near): median / 95%% / 99%% ms: %s over %d frames" % [
 			v["name"], "without" if hidden else "with", drawn, ", ".join(cells), got[hidden][0].size()])
 
 
@@ -568,6 +629,8 @@ func _planet_km() -> float:
 func _place_of(v: Dictionary) -> Vector3:
 	if v.has("lat"):
 		return _lat_lon(v["lat"], v["lon"])
+	if v.has("wonder"):
+		return _wonder_place(v) if not v.has("village") else _village_beside(v)
 	if v.has("dir"):
 		var d: Array = v["dir"]
 		return Vector3(d[0], d[1], d[2]).normalized()
@@ -582,6 +645,47 @@ func _place_of(v: Dictionary) -> Vector3:
 					return (site + ((f[2] as Vector3) * l.x + (f[1] as Vector3) * l.y) * 0.001 / _planet_km()).normalized()
 			return site
 	return Vector3.ZERO
+
+
+# In a legendary biome: "wonder": its id, "held": how fully it should hold the place (1), "nth" (0) another such place.
+# "plain": true draws ordinary land in their place. "flood": 0 to 1 holds the season's water there. "beside": km beyond it, away from its heart, for the neighbouring country.
+func _wonder_place(v: Dictionary) -> Vector3:
+	if not main.wonders.hidden_for_test:
+		_wonder_maps = main.wonders.maps
+	for m: Dictionary in _wonder_maps:
+		if m["name"] != v["wonder"]:
+			continue
+		var want := float(v.get("held", 1.0))
+		var best := Vector3.ZERO
+		var best_off := INF
+		var turn := 2.39996 * int(v.get("nth", 0))
+		for i in 4000:      # outward in a spiral from the heart, to the first that will do
+			var r := sqrt(i / 4000.0) * float(m["reach"])
+			var a := 2.39996 * i + turn
+			var x := r * cos(a)
+			var y := r * sin(a)
+			var at: Vector3 = ((m["heart"] as Vector3) * sqrt(1.0 - x * x - y * y) + (m["east"] as Vector3) * x + (m["north"] as Vector3) * y).normalized()
+			if main.sim.ground_height_m(at) < 5.0:
+				continue
+			var off := absf(WondersView.at([m], at).y - want) + 0.25 * r / float(m["reach"])
+			if off < best_off:
+				best_off = off
+				best = at
+		if best != Vector3.ZERO and v.has("beside"):
+			var heart: Vector3 = m["heart"]
+			best = (best + (best - heart * best.dot(heart)).normalized() * float(v["beside"]) / _planet_km()).normalized()
+		return best
+	return Vector3.ZERO
+
+
+# "village": n, the n-th nearest settlement to the heart of a biome.
+func _village_beside(v: Dictionary) -> Vector3:
+	var heart := _wonder_place(v)
+	if heart == Vector3.ZERO:
+		return heart
+	var sites: Array = main.groups().map(func(g: Dictionary) -> Vector3: return main.society_view.village_site(g))
+	sites.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.dot(heart) > b.dot(heart))
+	return sites[mini(int(v["village"]), sites.size() - 1)] if not sites.is_empty() else Vector3.ZERO
 
 
 func _sun_of(at: Vector3, sun: Array) -> Vector3:
@@ -657,6 +761,8 @@ func _waiting(p: Object, s: Object) -> String:
 			var held = pair[0].get(n)
 			if held != null and not held.is_empty():
 				out += "%s(%d) " % [n, held.size()]
+	if main.wonders.busy():
+		out += "biomes "
 	return out + ("scan " if s._sc_on else "") + ("dirty " if s._dirty else "") + ("" if s.groves.settled() else "groves ")
 
 

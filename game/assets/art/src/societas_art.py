@@ -7005,6 +7005,8 @@ HERD_PENS = ("cattle", "zebu", "buffalo", "yak", "sheep", "goats", "horses", "ca
 
 
 def _families():
+    import civic_works
+    import manufacture
     import settlement_kit
     import structures
     T = lambda f, a: (lambda p, lod: f(p, lod, a))
@@ -7015,6 +7017,8 @@ def _families():
             for plan in ("row", "court", "arcade") for roof in ("gable", "steep", "flat", "round")], None),
         "commons": ("buildings", [("garden", commons_garden), ("market", commons_market), ("lodge", T(commons_house, False)),
                                    ("hall", T(commons_house, True))], None),
+        "civicworks": ("culture", [(fn.__name__, fn) for fn in civic_works.VARIANTS], None),
+        "manufacture": ("culture", [(fn.__name__, fn) for fn in manufacture.VARIANTS], None),
         "tree_copse": ("trees", [("spruce", spruce_stand)], "lod2"),
         "tree_conifer": ("trees", [("young", T(conifer, 0)), ("mature", T(conifer, 1)), ("old", T(conifer, 2))], "lod2"),
         "tree_broadleaf": ("trees", [("young", T(broadleaf, 0)), ("mature", T(broadleaf, 1)), ("old", T(broadleaf, 2))], "lod2"),
@@ -7133,6 +7137,8 @@ def _families():
         if clash:
             raise ValueError("families reuse existing names: " + ", ".join(clash))
         fams.update(more)
+    import building_states
+    fams.update(building_states.families(fams))   # the same buildings, storm-torn and mended
     return fams
 
 
@@ -7232,7 +7238,9 @@ def build_family(name, root, export=True):
         # `card` set: the variant's own function draws its CARD at lod 2.
         for lod in ((0, 1, 2) if card else (0, 1)):
             p = Part(seed=seed)
-            fn(p, lod)
+            if fn(p, lod) is False:   # a state this variant cannot be in
+                p.bm.free()
+                continue
             tag = "CARD" if lod == 2 else "LOD%d" % lod
             ob = p.finish("%s_%s_%s" % (name, vname, tag), coll)
             counts["%s_%s" % (vname, tag)] = sum(len(f.vertices) - 2 for f in ob.data.polygons)

@@ -198,9 +198,17 @@ TEST_CASE("paths: a valley falls all the way, a strait is open water and a bridg
     o.points = {dir(0.0, 0.0), dir(2.0, 3.0), dir(1.0, 7.0)};
     o.half_km = 8.0;
     o.amount_m = 200.0;
-    shape_path(*land.grid, kR, land.z, land.fine, o, 0.0, land.limits);
-    std::vector<int32_t> cells = path_cells(*land.grid, o.points);
-    if (land.z[cells.front()] < land.z[cells.back()]) std::reverse(cells.begin(), cells.end());
+    std::vector<std::pair<int32_t, int32_t>> course;  // the river swings to either side of the line drawn, from end to end of it
+    shape_path(*land.grid, kR, land.z, land.fine, o, 0.0, land.limits, &course);
+    REQUIRE(course.size() > 10);
+    std::vector<int32_t> cells{course.front().first};
+    for (const auto &[from, to] : course) {
+        CHECK(from == cells.back());
+        cells.push_back(to);
+    }
+    const std::vector<int32_t> drawn = path_cells(*land.grid, o.points);
+    CHECK(std::min(cells.front(), cells.back()) == std::min(drawn.front(), drawn.back()));
+    CHECK(std::max(cells.front(), cells.back()) == std::max(drawn.front(), drawn.back()));
     for (size_t i = 1; i < cells.size(); ++i) CHECK(land.z[cells[i]] < land.z[cells[i - 1]]);
     // And each cell's lowest way out is the next cell along.
     for (size_t i = 0; i + 1 < cells.size(); ++i) {

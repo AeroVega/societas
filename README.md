@@ -29,7 +29,7 @@ Build a planet, then decide who you want to help. In Part 2, choose **Make a pro
 
 **Climate.** Early thaw costs 7 Mana and warms the growing season at the expense of local rain. Sea mist costs 6 and cools a smaller area while adding rain. Monsoon costs 22 and brings up to 480 mm of rain over nine months. Pin the forecast before you spend. A monsoon over a headwater can flood farms downstream while drying the land downwind.
 
-**The Price of Rain.** Choose Rain, Clear skies or a climate power under **Powers** and click a place to pause with its forecast held there. Compare **Turned left**, **As it blows** and **Turned right**. Spending two extra mana turns the wind 60° and moves the other end of the storm. Click the river warning to visit the valley at risk. After casting, step through the seasons in **Weather history** and select a community to find out where it lives now. [Try the four openings](docs/creative-direction.md#rebuild-the-playtests) to follow the Aru across two centuries.
+**The Price of Rain.** Choose Rain, Clear skies or a climate power under **Powers** and click a place to pause with its forecast held there. Compare **Turned left**, **As it blows** and **Turned right**. Spending two extra mana turns the wind 60° and moves the other end of the storm. Click the river warning to visit the valley at risk. After casting, step through the seasons in **Weather history** and select a community to find out where it lives now.
 
 **Carry the Flame.** Press `B` to follow a community for 25 years. Your fire cuts its food needs by a fifth. Each time a new band leaves home you can visit it and see how it fares. After four seasons you may pass the fire to another branch. Select a branch and choose **See two futures** to compare the next two years before acting. A dashed line marks a possible new home.
 
@@ -37,12 +37,12 @@ Build a planet, then decide who you want to help. In Part 2, choose **Make a pro
 
 **The Spare Bowl.** Share the flame long enough and former keepers may help each other feed their families. Trace a gift over the old road, then follow the next generation from either end of the journey.
 
-**Stories of the Aru** on the playtest title screen takes you straight to four choices on the same planet. Each opening stands alone. Return through **Load a story save** to continue a story. **New Game** and **Load Game** use your usual sandbox slots. Options include separate controls for music and world sounds.
+Options include separate controls for music and world sounds.
 
 The game has two parts.
 
 1. **Part 1, worldbuilding:** shape the oceans, orbit, spin, star, moon and land. The globe shows how those changes affect the people who will live there.
-2. **The age of life:** fly through your planet's natural history, from first life in the sea to forests, a hard age where its climate brings one, and the first people. At each age, watch and go on, or take up the tools and shape it.
+2. **The age of life:** fly through your planet's natural history, from first life in the sea to forests, a hard age where its climate brings one, and the first people. It plays as one continuous film that you can pause or skip.
 3. **Part 2, intelligent life:** name the species and watch bands pitch shelters, tend hearths and carry food back to camp. Some move with the seasons and return to their caches. Where supplies and shelter carry people through lean seasons, they can build homes and stay by productive waters, hunting grounds, pasture or fields. The game warns you when a dry year, a flood, a cold year or crowding is coming. You may answer through the weather or by moving a river, with mana their history earns. Geography sets groups apart into peoples who trade or raid when they meet. Villages trade goods by road, along rivers deep enough for boats and, once they have the timber and fiber, by sea; close up, the harbours, carts and porters move only for what really moved. Villages work out practices such as granaries, canals and palisades from their own troubles or hear of them along their routes, and a people's beliefs, speech and way of deciding, from elders to a chief, grow from what befell it. Copper, iron, coal and other minerals lie under signs in the rock that the player can learn to read, and peoples find them by working the land and trade them. Groups can settle any land they can reach and live on, and seafaring peoples cross to other shores, where their colonies become peoples of their own.
 
 Between interventions you play detective: zoom into regions, read the **living chronicles** (recurring voices tied to places and roles), and catch problems early, before a quiet volcano becomes an emergency. The living-world scoreboard rewards a society that does well for everyone: population, the prosperity of its poorest people, and happiness.
@@ -119,7 +119,7 @@ A tool in hand shows its mark on the ground and says at the pointer what it will
 
 Rivers and lakes follow the land a moment after an edit; the toolbox says while they catch up. The climate answers as time runs. The **Raise a range** and **Open a rift** tools set plates moving, so run geological time to see the mountains or the new sea.
 
-**The age of life** flies through what became of your planet, chapter by chapter. Time stops at each. **Observe and continue** (`Space`) goes on; **Shape this age** brings the toolbox back with what that age allows, for as long as you like, and says what your changes would do to what lies ahead. What has been lived through stays as it was. During a flight `Space` pauses, `+` and `−` change its pace and `Esc` skips to its end. **Straight to the first people** passes everything that is left. Click a chapter on the line at the foot of the screen to see it again ([the age of life](docs/age-of-life.md)).
+**The age of life** is one continuous film through what became of your planet, chapter by chapter. Each chapter is held long enough to read why it happened and to look at the land, then the film goes on. `Space` pauses, `+` and `−` change its pace and `Esc` skips to the first people; while paused, `Esc` opens the menu. While a chapter is held, click an earlier one on the line at the foot of the screen to see it again ([the age of life](docs/age-of-life.md)).
 
 Before the first camps are named, up to three things may still go one way or another. **A refuge** comes up when the land near the camps can support another wild lineage. Pick one to shelter, or press `Space` to leave it alone. Going straight to the first people also passes up these choices. To try another outcome, load **Before the age of life**. Look for the result in **Crops and herds** (`Alt+0`).
 
@@ -142,4 +142,14 @@ Useful tools include `tools/ci.ps1` (local checks and PR CI), `tools/smoke-test.
 
 ## License
 
-[MIT](LICENSE)
+Societas is source-available under the [Societas Community License](LICENSE).
+You may study, build, modify, and share the covered game material for
+noncommercial purposes, subject to its notice requirements. Commercial
+redistribution requires prior written permission from the applicable rights
+holders. The license does not restrict private use or private modification.
+It is not an OSI-approved open-source license.
+
+Earlier MIT-licensed material retains its existing permissions; see
+[the historical MIT notice](LICENSE-MIT-LEGACY). Third-party components
+and separately licensed assets retain their own terms. This change is
+prospective and cannot withdraw previously granted rights.

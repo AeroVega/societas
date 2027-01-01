@@ -16,6 +16,7 @@
 #include "societas/sim/river_course.h"
 #include "societas/terrain/road_line.h"
 #include "societas/util/parallel.h"
+#include "societas/util/thread_scratch.h"
 
 using namespace godot;
 namespace core = societas;
@@ -335,7 +336,8 @@ RiverMaskMirror::NearestDirHit RiverMaskMirror::nearest_dir(const Vector3 &dir) 
     struct Beside {
         float dist, bed_m;
     };
-    thread_local std::vector<Beside> beside;
+    static const core::ThreadScratch<std::vector<Beside>> beside_scratch;
+    std::vector<Beside> &beside = beside_scratch.get();
     beside.clear();
     auto as_near = [](float dist) { return 0.02f + std::min(0.5f * std::max(dist, 0.0f), 0.45f); };  // km farther than the nearest
     // The height of the water past a waterfall, which the bed itself leaves out (DrawnLand::relief takes it off).
@@ -741,7 +743,7 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
                                          double window_km) {
     constexpr float kShaderCellKm = 2.5f;
     constexpr float kCellKm = 12.0f;
-    constexpr float kShaderPadKm = 1.6f;
+    constexpr float kShaderPadKm = 2.4f;
     constexpr int kDataWidth = 512;
 
     Dictionary out;
@@ -1086,13 +1088,11 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     const core::GradientNoise noise = core::terrain_noise(s.config.seed);
     const double cell_km = core::cell_spacing_km(*s.grid, R);
     auto shore_at = [&](const Vector3 &dir, bool sea_shore) {
-        int ids[3];
-        double w[3];
         const core::Vec3 d = core::normalize(to_core(dir));
-        core::shore_weights(*s.grid, noise, R, d, ids, w);
+        const core::CellBlend near = core::shore_cells(*s.grid, noise, R, cell_km, d);
         core::CoastShore shore;
-        if (sea_shore) shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, d, ids, w);
-        else shore.shore_km = core::lake_shore(*lakes, noise, d, ids, w).shore_km;
+        if (sea_shore) shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, d, near);
+        else shore.shore_km = core::lake_shore(*lakes, noise, d, near).shore_km;
         return shore;
     };
     core::parallel_for(
@@ -1790,10 +1790,7 @@ Dictionary SimCore::survey_rivers() const {
             for (int k = 0; k < 10; ++k) {
                 const double mid = 0.5 * (dry + wet);
                 at = core::normalize(s.grid->center(c) * (1.0 - mid) + s.grid->center(n) * mid);
-                int ids[3];
-                double w[3];
-                core::shore_weights(*s.grid, noise, R, at, ids, w);
-                shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, at, ids, w);
+                shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, at, core::shore_cells(*s.grid, noise, R, cell_km, at));
                 (shore.shore_km > 0.0 ? wet : dry) = mid;
             }
             const double high = core::cliff_height_m(shore, noise, R, at);
@@ -2387,6 +2384,9 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
         {
             const core::Group *ga = so.group(r.from), *gb = so.group(r.to);
             rs.carts = ga && gb && ga->culture.uses(core::culture::kWheel) && gb->culture.uses(core::culture::kWheel);
+            const int32_t lo = std::min(r.from, r.to), hi = std::max(r.from, r.to);
+            for (const core::industry::Rail &line : so.industry.rails)
+                rs.rail = rs.rail || (line.running && line.a == lo && line.b == hi);
         }
         rs.from_port = r.from;
         rs.to_port = r.to;
@@ -3241,6 +3241,232 @@ PackedInt32Array SimCore::step_town_activity(const Array &towns, const Array &bo
     return counts;
 }
 
+namespace {
+
+// Someone's place and bearing at a moment of their round: out along the route, a while at its end, back, a while at home.
+struct FolkPose {
+    Vector3 at;           // metres, as the route
+    float east = 1, north = 0;
+    int pose = 0, load = 0;
+    float gait = 0;       // 0 to 1 through the pose's own cycle
+    float grow = 0;       // 0 before they come and after they leave
+};
+
+Vector3 along_route(const std::vector<Vector3> &pts, const std::vector<float> &at, float d) {
+    d = std::clamp(d, 0.0f, at.back());
+    const size_t j = std::min<size_t>(std::upper_bound(at.begin(), at.end(), d) - at.begin(), at.size() - 1);
+    if (j == 0) return pts[0];
+    const float len = at[j] - at[j - 1];
+    return pts[j - 1].lerp(pts[j], len > 1e-4f ? (d - at[j - 1]) / len : 0.0f);
+}
+
+// Metres a full cycle of two steps covers, by pose (street_life.gd Pose); 0 for one that stays put.
+float folk_stride(int pose) {
+    switch (pose) {
+        case 1: return 1.7f;   // walk
+        case 2: return 3.0f;   // run
+        case 3: return 1.6f;   // carry
+        case 4: return 1.1f;   // trudge
+        case 5: return 1.3f;   // wade
+        case 13: return 1.6f;  // hold
+        default: return 0.0f;
+    }
+}
+
+// Cycles a second of the work that stays in one place.
+float folk_rate(int pose) {
+    switch (pose) {
+        case 6: return 0.55f;  // hoe
+        case 7: return 0.45f;  // shovel
+        case 8: return 1.1f;   // hammer
+        case 10: return 0.45f; // talk
+        case 11: return 0.9f;  // beckon
+        default: return 0.18f; // a breath
+    }
+}
+
+FolkPose folk_pose(const StreetCrew &crew, const StreetWalker &w, double now) {
+    FolkPose p;
+    const double t = now - crew.from;
+    const auto ease = [](double x) { x = std::clamp(x, 0.0, 1.0); return static_cast<float>(x * x * (3.0 - 2.0 * x)); };
+    p.grow = std::min(ease((t - w.comes) / 0.5), ease((w.leaves - t) / 0.5));
+    if (p.grow <= 0.0f) return p;
+    const std::vector<Vector3> &pts = crew.routes[static_cast<size_t>(w.route)];
+    const std::vector<float> &at = crew.along[static_cast<size_t>(w.route)];
+    const float len = at.back();
+    const double walk = len / std::max(w.speed, 0.05f);
+    const double round = 2.0 * walk + w.secs_end + w.secs_home;
+    double u = std::fmod(std::max(0.0, t - w.comes) + w.offset, std::max(round, 1e-3));
+    float d = 0, side = w.lane;
+    bool back = false, stays = false;
+    float face = -100;
+    if (u < walk) {
+        d = static_cast<float>(u * w.speed);
+        p.pose = w.pose_out;
+        p.load = w.load_out;
+    } else if (u < walk + w.secs_end) {
+        d = len;
+        stays = true;
+        p.pose = w.pose_end;
+        p.load = w.load_end;
+        face = w.face_end;
+    } else if (u < 2.0 * walk + w.secs_end) {
+        d = len - static_cast<float>((u - walk - w.secs_end) * w.speed);
+        back = true;
+        p.pose = w.pose_back;
+        p.load = w.load_back;
+    } else {
+        stays = true;
+        p.pose = w.pose_home;
+        p.load = w.load_home;
+        face = w.face_home;
+        back = true;
+    }
+    p.at = along_route(pts, at, d);
+    // Looking a step ahead and behind rounds the corners.
+    Vector3 way = along_route(pts, at, d + 0.9f) - along_route(pts, at, d - 0.9f);
+    float run = std::hypot(way.x, way.y);
+    if (run > 1e-3f) {
+        p.east = way.x / run;
+        p.north = way.y / run;
+    }
+    if (back) {
+        p.east = -p.east;
+        p.north = -p.north;
+    }
+    // Everyone keeps to the right of the way they go, and comes in to its line at either end.
+    side *= std::clamp(std::min(d, len - d) / 3.0f, 0.0f, 1.0f);
+    p.at.x += p.north * side;
+    p.at.y -= p.east * side;
+    if (stays && face > -50.0f) {
+        p.east = std::cos(face);
+        p.north = std::sin(face);
+    }
+    const float stride = folk_stride(p.pose);
+    const double cycle = stride > 0.0f && !stays ? (back ? len - d : d) / (stride * w.scale) + w.seed : t * folk_rate(p.pose) * (0.9 + 0.2 * w.seed) + w.seed * 7.0;
+    p.gait = static_cast<float>(cycle - std::floor(cycle));
+    return p;
+}
+
+}  // namespace
+
+void SimCore::set_street_folk(const Vector3 &site, double ground_r, const Array &routes, const PackedFloat32Array &actors,
+                              double now, bool at_once) {
+    if (at_once) street_crews_.clear();
+    // Those who are out finish what they are at within a few seconds of each other.
+    for (StreetCrew &c : street_crews_)
+        for (StreetWalker &w : c.people) {
+            const float t = static_cast<float>(now - c.from);
+            w.leaves = std::min(w.leaves, w.comes > t ? t : t + 0.6f + 3.4f * w.seed);
+        }
+    street_crews_.erase(std::remove_if(street_crews_.begin(), street_crews_.end(),
+                                       [&](const StreetCrew &c) { return !(c.site == site); }), street_crews_.end());
+    while (street_crews_.size() > 2) street_crews_.erase(street_crews_.begin());
+    StreetCrew crew;
+    crew.site = site;
+    crew.ground_r = ground_r;
+    crew.from = now;
+    for (int64_t i = 0; i < routes.size(); ++i) {
+        const PackedVector3Array from = routes[i];
+        std::vector<Vector3> pts;
+        std::vector<float> along;
+        for (int64_t k = 0; k < from.size(); ++k) {
+            const Vector3 p = from[k];
+            if (!p.is_finite()) continue;
+            along.push_back(pts.empty() ? 0.0f : along.back() + std::hypot(p.x - pts.back().x, p.y - pts.back().y));
+            pts.push_back(p);
+        }
+        crew.routes.push_back(std::move(pts));
+        crew.along.push_back(std::move(along));
+    }
+    const float *a = actors.ptr();
+    for (int64_t i = 0; i + kFolkStride <= actors.size(); i += kFolkStride) {
+        const float *v = a + i;
+        StreetWalker w;
+        w.route = static_cast<int>(v[0]);
+        if (w.route < 0 || w.route >= static_cast<int>(crew.routes.size()) || crew.routes[static_cast<size_t>(w.route)].empty()) continue;
+        w.offset = v[1];
+        w.speed = v[2];
+        w.lane = v[3];
+        w.pose_out = static_cast<int>(v[4]);
+        w.load_out = static_cast<int>(v[5]);
+        w.pose_back = static_cast<int>(v[6]);
+        w.load_back = static_cast<int>(v[7]);
+        w.pose_end = static_cast<int>(v[8]);
+        w.load_end = static_cast<int>(v[9]);
+        w.secs_end = v[10];
+        w.pose_home = static_cast<int>(v[11]);
+        w.load_home = static_cast<int>(v[12]);
+        w.secs_home = v[13];
+        w.face_end = v[14];
+        w.face_home = v[15];
+        w.seed = v[16];
+        w.scale = v[17];
+        // At once: they are already about. Otherwise each sets out from home, one after another.
+        if (at_once) {
+            w.comes = -1.0f;
+        } else {
+            const double walk = crew.along[static_cast<size_t>(w.route)].back() / std::max(w.speed, 0.05f);
+            w.offset = static_cast<float>(2.0 * walk + w.secs_end + w.secs_home - std::min(w.secs_home, 0.8f));
+            w.comes = 0.4f + 4.5f * std::fmod(w.seed * 5.37f, 1.0f);
+        }
+        crew.people.push_back(w);
+    }
+    street_crews_.push_back(std::move(crew));
+}
+
+int SimCore::step_street_folk(const Ref<MultiMesh> &mm, double now, double planet_km, int biome, const Vector3 &eye,
+                              const Array &planes, double turn_margin, const Vector3 &anchor) {
+    if (planet_km <= 0) return 0;
+    std::shared_ptr<const RiverMaskMirror> rivers;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        rivers = river_mask_;
+    }
+    std::vector<Plane> frustum;
+    for (int i = 0; i < planes.size(); ++i) frustum.push_back(planes[i]);
+    std::vector<MMInstance> out;
+    const double unit = 0.001 / planet_km;  // a metre
+    for (const StreetCrew &crew : street_crews_) {
+        const core::Vec3 up = core::normalize(to_core(crew.site));
+        const core::Vec3 pole{0, 0, 1};  // the core's axis stands on z (RegionView.frame_at's on y)
+        const core::Vec3 north = core::normalize(pole - up * core::dot(up, pole));
+        const core::Vec3 east = core::cross(north, up);
+        for (const StreetWalker &w : crew.people) {
+            const FolkPose f = folk_pose(crew, w, now);
+            if (f.grow <= 0.0f) continue;
+            // In double from the site, so that nobody is stepped along by float32's 0.4 m.
+            const core::Vec3 dir = core::normalize(up + east * (f.at.x * unit) + north * (f.at.y * unit));
+            const core::Vec3 at = dir * (crew.ground_r + f.at.z * unit);
+            const Vector3 p = to_godot(at);
+            if (!includes_frustum(frustum, eye, p, 3.0 * unit, turn_margin)) continue;
+            if (rivers && !rivers->is_empty() && rivers->clearance_dir(p) < 0.0f) continue;
+            const Vector3 u = to_godot(dir);
+            Vector3 forward = to_godot(east * static_cast<double>(f.east) + north * static_cast<double>(f.north));
+            forward = (forward - u * forward.dot(u)).normalized();
+            const Vector3 right = forward.cross(u);
+            const float s = static_cast<float>(unit) * w.scale * f.grow;
+            const Vector3 local = to_godot(at - to_core(anchor));
+            // Pose and load are told as a number below -1 where other models carry their district (scenery_body, kind 8).
+            out.push_back({Transform3D(Basis(right * s, u * s, -forward * s), local),
+                           Color(-static_cast<float>(2 + f.pose + 32 * f.load), static_cast<float>(biome), w.seed,
+                                 std::min(f.gait, 0.999f))});
+        }
+    }
+    upload_mm(mm, out, true, mm_scratch_[10]);
+    return static_cast<int>(out.size());
+}
+
+PackedVector3Array SimCore::street_folk_at(double now) const {
+    PackedVector3Array out;
+    for (const StreetCrew &crew : street_crews_)
+        for (const StreetWalker &w : crew.people) {
+            const FolkPose f = folk_pose(crew, w, now);
+            if (f.grow > 0.0f) out.push_back(f.at);
+        }
+    return out;
+}
+
 PackedInt32Array SimCore::step_trade_traffic(
     double phase, double planet_km, double range_scale, double sea_r, double exaggeration,
     const Vector3 &known_center, double known_radius_km, bool /*close*/, bool show_dots, bool has_hull0,
@@ -3540,12 +3766,13 @@ PackedInt32Array SimCore::step_trade_traffic(
         if (dots_full && near_km > wagon_far_max) continue;
 
         int pair_wagons = 0;
-        const bool want_wagons = has_wagons && !wagons_full && near_km <= wagon_far_max;
-        if (!want_wagons && dots_full) continue;
+        const bool want_wagons_here = has_wagons && !wagons_full && near_km <= wagon_far_max;
+        if (!want_wagons_here && dots_full) continue;
 
         for (uint32_t ri = p.route_begin; ri < p.route_end; ++ri) {
             const TradeRouteSummary &r = data->routes[ri];
             if (!r.open) continue;
+            const bool want_wagons = want_wagons_here && !r.rail;  // (its loads go by train: industry_view.gd)
             if ((!want_wagons || pair_wagons >= kDotsMax) && (!show_dots || static_cast<int>(dots.size()) >= kDotsMax))
                 break;
             if (pair_wagons + wagons0.size() + wagons1.size() >= kDotsMax * 2 && dots.size() >= kDotsMax)

@@ -18,6 +18,8 @@ const int CLEARABLE = 32;
 const int BOB = 64;
 const int SWAY = 128;
 const int DECIDUOUS = 256;
+const int SPIN = 512;         // a mill's wheel or sails turning (civic_works.py)
+const int SMOKE = 1024;       // a lit kiln's puffs rising
 const int FOOD = 2048;
 const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lanterns)
 const int WALK = 8192;      // tested under kind == 6 only (the opening's provisioning trips)
@@ -63,6 +65,17 @@ bool in_painted_field(vec3 up, int c) {
 	float valley = field_noise_2d(q * vec2(0.145, 0.32), seed + 9.1);
 	vec2 tilth = farm_tilth(site.w <= 0.0, hold, distance_km / reach, d, reach, worked, 0.0, pocket, fold, valley);
 	return tilth.x >= mix(FARM_CLEARED, FARM_WORKED, 0.35) && tilth.y > 0.05;
+}
+
+// Keep the narrow line from the eye to a visited camp clear of foreground
+// crowns. Work in surface directions so tall trees on slopes count too.
+global uniform vec4 u_visit_site;
+bool in_visit_path(vec3 up, vec3 eye) {
+	if (u_visit_site.w <= 0.0) return false;
+	vec3 to_eye = normalize(eye) - u_visit_site.xyz;
+	vec3 offset = up - u_visit_site.xyz;
+	float t = clamp(dot(offset, to_eye) / max(dot(to_eye, to_eye), 1e-15), 0.0, 1.0);
+	return length(offset - to_eye * t) < u_visit_site.w;
 }
 
 // Whether the core's fields or many people have cleared this tree away.

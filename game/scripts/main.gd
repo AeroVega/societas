@@ -17,6 +17,7 @@ var rig: CameraRig
 var sun_light: DirectionalLight3D
 var _land_contact: MeshInstance3D
 var sky_life: SkyLife            # birds by day, fireflies after dark
+var wonders := WondersView.new() # the legendary biomes, if the world has any (scripts/wonders_view.gd)
 var beast_view: BeastView        # the legendary beasts, if the world has any, near the camera
 var wildlife: WildlifeView       # the animals near the ground
 var falls_view: FallsView        # the water, foam and mist of the waterfalls close by
@@ -28,7 +29,6 @@ var state: Dictionary = {}
 var _groups: Array = []
 var _groups_version := -1
 var templates: Array = []
-var _opening := ""
 var slot_name := ""        # the save slot this planet was last saved to or loaded from
 var travel: Travel             # the one way to a place (travel.gd)
 var playtest: PlaytestTools   # the event trace, the bug bundle and developer mode's switches
@@ -101,12 +101,9 @@ var selected_cell := -1
 
 var _version := -1
 var _preview_version := -1
+var _pending_release := {}
 var _left_down := false
-# Sprint 11 (playtest): a left press that a tool or an act took is the tool's:
-# dragging on with it never moves the camera.
-var _left_tool := false
 var _right_down := false
-var _hand_right := false  # the gesture under way is the right button's
 var _middle_down := false
 var _drag_moved := 0.0
 var _right_moved := 0.0  # how far the right button has dragged: a right-click without a drag cancels
@@ -198,6 +195,8 @@ var _overrides_sent := ""
 var interface_hidden := false
 var _era_seen := -1            # the era last seen for this planet; -1 until its first snapshot
 var _jump_progress_serial := -1
+var curated_booting := false   # fast-booting the curated ready-made world straight into Chronicles
+var boot_status := ""
 
 
 func _ready() -> void:
@@ -232,6 +231,7 @@ func _ready() -> void:
 	sky_life = SkyLife.new()
 	sky_life.setup(self)
 	world_root.add_child(sky_life)
+	wonders.setup(self)
 	beast_view = BeastView.new()
 	beast_view.setup(self)
 	world_root.add_child(beast_view)
@@ -266,13 +266,14 @@ func _ready() -> void:
 	sim = ClassDB.instantiate("SimCore")
 	sim.start()
 	var start := Game.take_pending()
-	if start.has("story"):
-		sim.load_bytes(start.bytes)
-		sim.set_attention(int(Game.settings.attention))
-		_forget_planet()
-		_opening = start.story
-	elif start.has("load"):
+	var curated_cfg := {}
+	if start.has("load"):
 		load_slot(String(start["load"]))
+	elif start.has("curated"):
+		curated_cfg = start["curated"]
+		new_planet(curated_cfg)
+		curated_booting = true
+		boot_status = "Preparing A World to Begin With: shaping continents and climate…"
 	else:
 		new_planet(start.get("new", Game.default_config()))
 
@@ -346,6 +347,8 @@ func _ready() -> void:
 	add_child(_autosave)
 	_restart_autosave()
 	_built = true
+	if curated_booting:
+		_finish_curated_world.call_deferred(curated_cfg)
 	if Game.forming():
 		Game.formation.attach(self)
 	elif not world_root.visible:
@@ -363,6 +366,7 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if Game.settings_changed.is_connected(_on_settings_changed):
 		Game.settings_changed.disconnect(_on_settings_changed)
+	wonders.finish()
 	if journey:
 		journey.stop()
 	if _society_task >= 0:
@@ -508,6 +512,65 @@ func opened(sky: Basis) -> void:
 			c.modulate.a = 0.0
 			create_tween().tween_property(c, "modulate:a", a, 0.3 if UiMotion.reduced() else 1.1)
 	sim.release_hold()
+	Game.onboarding.mark_playable()
+
+
+# Fast-boots the curated ready-made world through stock simulation stages into
+# Chronicles Year 1 while preserving both "Before the age of life" and
+# "The first tool users" checkpoints for ordinary campaign play.
+func _finish_curated_world(cfg: Dictionary) -> void:
+	var serial := _planet_wanted
+	if not await _wait_curated(func(): return state.get("has_planet", false) and not state.get("busy", true) and int(state.get("planet_serial", -1)) == serial, 45.0):
+		curated_booting = false
+		boot_status = ""
+		return
+	var sugg: Dictionary = sim.start_suggestion()
+	if not sugg.is_empty():
+		sim.choose_start(sugg["direction"])
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.save_to_file(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT), "Before the age of life", Game.now_text(), "")
+	boot_status = "Preparing A World to Begin With: evolving life and the first communities…"
+	_sync_attention()
+	sim.begin_ages()
+	if not await _wait_curated(func(): return state.has("journey") and not state.get("busy", true), 45.0):
+		curated_booting = false
+		boot_status = ""
+		return
+	sim.advance_age(int(state["journey"]["stage"]), true)
+	if not await _wait_curated(func(): return locked() and not state.get("busy", true), 45.0):
+		curated_booting = false
+		boot_status = ""
+		return
+	save_emergence()
+	var species_name := String(cfg.get("species_name", CuratedWorld.DEFAULT_SPECIES)).strip_edges()
+	if species_name == "":
+		species_name = CuratedWorld.DEFAULT_SPECIES
+	sim.name_species(species_name)
+	sim.choose_mode(NameDialog.CHRONICLES)
+	ui.day_night_enabled = true
+	set_paused(true)
+	await _wait_curated(func(): return play_mode() == NameDialog.CHRONICLES and String(state.get("species", {}).get("name", "")) != "" and not state.get("busy", true), 15.0)
+	if not is_inside_tree():
+		return
+	curated_booting = false
+	boot_status = ""
+	if region_view.build(state):
+		var home_list: Array = groups()
+		var home_dir: Vector3 = home_list[0]["direction"] if not home_list.is_empty() else Vector3.ZERO
+		come_down(true, home_dir)
+	ui.on_part2_started()
+	ui.shell.sync(state)
+	ui.shell.welcome()
+	Game.onboarding.mark_playable()
+
+
+func _wait_curated(cond: Callable, seconds: float) -> bool:
+	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while is_inside_tree() and curated_booting and Time.get_ticks_msec() < end:
+		if cond.call():
+			return true
+		await get_tree().process_frame
+	return is_inside_tree() and curated_booting and cond.call()
 
 
 # --- Commands to the simulation ------------------------------------------------
@@ -557,10 +620,11 @@ func _forget_planet() -> void:
 	plate_info = {}
 	knowledge_info = []
 	craft = {}
-	_opening = ""
 	_follow_pending.clear()
 	_era_seen = -1
 	_jump_progress_serial = -1
+	curated_booting = false
+	boot_status = ""
 	reset_interaction_state()
 	_interrupt_seen = -1.0
 	_attention_sent = -1
@@ -809,6 +873,8 @@ func return_to_worldbuilding() -> void:
 # life between. A planet loaded in the ages goes on where it was left; one loaded in Part 2 starts
 # there, with its ages to look back on.
 func _sync_era() -> void:
+	if curated_booting:
+		return
 	var era := 1 if locked() else (2 if in_ages() else 0)
 	var was := _era_seen
 	_era_seen = era
@@ -1346,7 +1412,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 		var vp: Dictionary = state.get("reveal_preview", {})
 		if not vp.get("valid", false):
 			if ui:
-				ui.flash("No salt here: " + String(vp.get("reason", "")))
+				ui.flash("Can't use this here · " + String(vp.get("reason", "")))
 			return
 		if not vp.get("affordable", false):
 			if ui:
@@ -1452,7 +1518,7 @@ func _cast_weather(dir: Vector3) -> void:
 			ui.flash("Not here: " + String(wp.get("reason", "")))
 		return
 	if weather_target != Vector3.ZERO:
-		ui.part2.await_weather(state.society.last_weather)
+		ui.part2.await_weather(state.society.last_weather, wp if forecast_ready(wp) else {})
 	if tool > EASE_TOOL:
 		sim.climate(WEATHER_SLOTS[tool], dir, wind_turn)
 	elif tool == 0:
@@ -1754,22 +1820,6 @@ func load_slot(slot: String, paused := false) -> void:
 	_forget_planet()
 
 
-func present_story(kind: String, cell: int) -> void:
-	if cell >= 0:
-		show_problem(sim.cell_center(cell))
-	match kind:
-		"bowl":
-			ui.part2.toggle_bowl()
-		"flame":
-			ui.part2.preview_handoff()
-			ui.flash("Two homes. One fire. Where will the next generation live?")
-		"aim-rain":
-			aim_weather(0, sim.cell_center(cell))
-			ui.flash("Who pays for the rain? Try Left or Right to turn the wind.")
-		"promise":
-			ui.part2.toggle_promises()
-
-
 func quit_to_title() -> void:
 	if journey:
 		journey.stop()
@@ -1908,20 +1958,6 @@ func _process(_delta: float) -> void:
 			society_view.sync(state)
 		tu = _prof("society_view", tu)
 		snapshot_applied.emit(state)
-		if _opening != "" and not state.get("busy", true) and state.get("planet_serial", -1) == _planet_wanted:
-			var groups: Array = sim.get_groups() if locked() else []
-			if not locked() or groups.is_empty():
-				Game.story_error = "This story could not be loaded. Try another opening."
-				quit_to_title()
-				return
-			var cell: int = groups[0].cell
-			if _opening == "aim-rain":
-				for group in groups:
-					if group.place.ends_with("of Lilada"):
-						cell = group.cell
-						break
-			present_story(_opening, cell)
-			_opening = ""
 		_prof("hud", tu)
 	elif sim.latest_version() != _version and not (Game.forming() and Game.formation.wants_quiet()):
 		var t := Time.get_ticks_usec()
@@ -1996,7 +2032,7 @@ func _process(_delta: float) -> void:
 	_poll_camera(_delta)
 	_update_sun()
 	_update_cursor()
-	hand.hold()
+	hand.hold(_delta)
 	_prof("per_frame", t2)
 
 
@@ -2102,8 +2138,7 @@ func _update_sun() -> void:
 	# A light to work by: with a tool in the hand the shown sun comes round to the
 	# upper left of the view, so the ground under the pointer can be read at any
 	# hour. The simulated sun is untouched, and the shown one goes back after.
-	# In the ages of life the hour never changes, so it stays while an age is shaped.
-	var at_work: bool = hand.tool != "" or (journey != null and journey.mode == LifeJourney.SHAPE)
+	var at_work: bool = hand.tool != ""
 	_work_light = move_toward(_work_light, 1.0 if at_work else 0.0, delta / (0.01 if Game.settings.reduce_motion else 0.8))
 	if _work_light > 0.0 and sun_hold == Vector3.ZERO:
 		var b := rig.camera.global_transform.basis
@@ -2152,6 +2187,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	RenderingServer.global_shader_parameter_set("u_zoom_blend", zoom_blend)
 	RenderingServer.global_shader_parameter_set("u_planet_time", 0.0 if Game.settings.reduce_motion else flow_time)
 	if globe:
+		wonders.update()
 		globe.set_horizon_altitude(altitude)
 		globe.update_horizon_cull(eye)
 	if air:
@@ -2280,7 +2316,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 func _update_cursor() -> void:
 	var ring_km := 0.0
 	hand.hover = Vector3.ZERO
-	if hand.tool != "":
+	if hand.tool != "" and not (_right_down or _middle_down):
 		hand.hover = _hover_override if _hover_override != Vector3.ZERO else (pick(get_viewport().get_mouse_position()) if _pointer_on_map() else Vector3.ZERO)
 	if hand.hover != Vector3.ZERO:
 		ring_km = hand.rings()[0][0]
@@ -2330,8 +2366,8 @@ func _update_cursor() -> void:
 		return
 	var radius_km: float = state.get("params", {}).get("radius_km", 6371.0)
 	globe.set_cursor(dir, ring_km / radius_km)
-	# The ring turns amber while a stroke presses against gravity's limit.
-	globe.set_cursor_limited(hand.working() and state.get("stroke_limited", false))
+	# The ring turns red where the tool cannot work, amber while a stroke presses against gravity's limit.
+	globe.set_cursor_state(hand.tool != "" and hand.seen["state"] != BrushCheck.OK, hand.working() and state.get("stroke_limited", false))
 
 
 # The pointer is over the planet's view, not over a panel.
@@ -2358,36 +2394,39 @@ func reset_interaction_state() -> void:
 
 
 func _release_buttons() -> void:
+	_pending_release.clear()
 	_left_down = false
 	_right_down = false
 	_middle_down = false
-	_left_tool = false
-	if rig:
-		rig.dragging = false
-		rig.end_drag()
 
 
 # A drag ended where _unhandled_input never hears it (the button released
 # over a panel) or the window lost focus mid-drag: let go, so the camera
 # doesn't keep turning and no brush stroke stays open.
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and not (event as InputEventMouseButton).pressed:
-		_after_release.call_deferred((event as InputEventMouseButton).button_index)
+	if event is InputEventMouseButton:
+		var button := (event as InputEventMouseButton).button_index
+		if button not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+			return
+		if event.pressed:
+			# A release over UI can still be queued when the next press arrives.
+			# Finish the old gesture now, never on the next drag's first frame.
+			_after_release(button)
+		else:
+			_pending_release[button] = true
+			_after_release.call_deferred(button)
 
 
 func _after_release(button: int) -> void:
+	if not _pending_release.erase(button):
+		return
 	if button == MOUSE_BUTTON_LEFT and _left_down:
 		_left_down = false
-		_left_tool = false
 		_end_gesture(Vector3.ZERO)
-		_release_camera()
 	elif button == MOUSE_BUTTON_RIGHT and _right_down:
 		_right_down = false
-		_end_gesture(Vector3.ZERO)
-		_release_camera()
 	elif button == MOUSE_BUTTON_MIDDLE and _middle_down:
 		_middle_down = false
-		_release_camera()
 
 
 func _notification(what: int) -> void:
@@ -2431,75 +2470,60 @@ func _unhandled_input(event: InputEvent) -> void:
 			# land behind it: only a click that began on the land is the land's.
 			if not mb.pressed and not _left_down:
 				return
-			_left_down = mb.pressed
-			if not mb.pressed and hand.working() and not _hand_right:
-				_end_gesture(pick(mb.position))
-				_left_tool = false
+			if mb.pressed and (_right_down or _middle_down):
 				return
+			_left_down = mb.pressed
 			if not mb.pressed:
-				_left_tool = false
-			if mb.pressed and weather_tool >= 0:
+				if hand.working():
+					_end_gesture(pick(mb.position))
+				elif _drag_moved < 4.0:
+					_select_at(mb.position)
+				return
+			_drag_moved = 1e9  # consumed presses must never select on release
+			if weather_tool >= 0:
 				# Weather is held where it was clicked, to compare, and paid for in the workspace; Shift casts it at once.
 				if is_weather(weather_tool) and not mb.shift_pressed:
 					aim_weather(weather_tool, pick(mb.position))
 				else:
 					_cast_tool(mb.position)
-				_drag_moved = 1e9
-				_left_tool = true
 				return
-			if mb.pressed and _begin_gesture(mb.position, false):
-				_drag_moved = 1e9  # the release doesn't also select a cell
-				_left_tool = true
+			if hand.tool == "flatten" and mb.shift_pressed:
+				var at := pick(mb.position)
+				if at != Vector3.ZERO:
+					hand.sample_height(at)
 				return
-			if mb.pressed:
+			if hand.tool != "" and hand.press(pick(mb.position)):
+				return
+			if mb.double_click:
+				_focus_at(mb.position)
+			else:
 				_drag_moved = 0.0
-				rig.dragging = true
-				if mb.double_click:
-					_focus_at(mb.position)
-					# The land moves under the pointer: its release selects nothing, and a hand that
-					# shakes on the way doesn't drag it.
-					_drag_moved = 1e9
-					_left_tool = true
-					rig.dragging = false
-			else:
-				_release_camera()
-				if _drag_moved < 4.0:
-					_select_at(mb.position)
-		elif mb.button_index == MOUSE_BUTTON_RIGHT:
-			_right_down = mb.pressed
-			# With a brush in the hand the right button does its opposite; the
-			# other tools leave it to the camera, and a click puts them down.
-			if mb.pressed and _begin_gesture(mb.position, true):
-				_right_moved = 1e9
-			elif mb.pressed:
+		elif mb.pressed:
+			# Navigation takes over a chord. A pending path or aim must not
+			# commit at the new camera position, even on a deferred release.
+			_interrupt_left()
+			if mb.button_index == MOUSE_BUTTON_RIGHT:
+				_right_down = true
 				_right_moved = 0.0
-				rig.dragging = true
 			else:
-				if _hand_right:
-					_end_gesture(pick(mb.position))
-				_release_camera()
-				if _right_moved < 4.0:
-					cancel(true)
+				_middle_down = true
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and _right_down:
+			_right_down = false
+			if _right_moved == 0.0:
+				cancel(true)
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
-			# Middle-drag always moves the camera.
-			_middle_down = mb.pressed
-			if mb.pressed:
-				rig.dragging = true
-			else:
-				_release_camera()
+			_middle_down = false
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if hand.working() and not _middle_down and not (_right_down and not _hand_right):
-			hand.drag(pick(mm.position))
-		elif _right_down or _middle_down:
-			# Right- or middle-drag turns the view and, close in, tilts it.
+		if _right_down:
 			_right_moved += mm.relative.length()
-			_drag_moved += mm.relative.length()
-			rig.orbit(mm.relative)
-		elif _left_down and not _left_tool:
-			# Left-drag slides the ground with the pointer.
-			_drag_moved += mm.relative.length()
 			rig.drag(mm.relative)
+		elif _middle_down:
+			rig.orbit(mm.relative)
+		elif _left_down:
+			_drag_moved += mm.relative.length()
+			if hand.working():
+				hand.drag(pick(mm.position))
 	elif event.is_pressed() and not event.is_echo():
 		var id := Controls.matched(event)
 		if id != "":
@@ -2539,7 +2563,7 @@ const EDGE_PX := 6.0
 
 
 func _poll_camera(delta: float) -> void:
-	if Game.forming() or (pause_menu and pause_menu.is_open) or (journey and journey.playing) or (name_dialog and name_dialog.is_open) or (
+	if Game.forming() or curated_booting or (pause_menu and pause_menu.is_open) or (journey and journey.playing) or (name_dialog and name_dialog.is_open) or (
 			commit_panel and commit_panel.is_open):
 		return
 	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:
@@ -2556,42 +2580,32 @@ func _poll_camera(delta: float) -> void:
 	var zoom := _held("zoom_in") - _held("zoom_out")
 	if move == Vector2.ZERO and turn == 0.0 and tilt == 0.0 and zoom == 0.0:
 		return
+	_interrupt_left()
 	move = move.limit_length(1.0)
 	if move != Vector2.ZERO:
-		rig.pan(move * CAMERA_PAN_PX * delta)
+		rig.drag(move * CAMERA_PAN_PX * delta)
 	if turn != 0.0 or tilt != 0.0:
 		rig.orbit(Vector2(-turn * CAMERA_TURN_PX, tilt * CAMERA_TILT_PX) * delta)
 	if zoom != 0.0:
 		rig.zoom(zoom * CAMERA_ZOOM_STEPS * delta)
 
 
+func _interrupt_left() -> void:
+	if _left_down:
+		hand.abort()
+		_left_down = false
+
+
 func _held(id: String) -> float:
 	return 1.0 if Input.is_action_pressed(id, true) else 0.0
 
 
-# A press the hand takes: true when the camera must not have it.
-func _begin_gesture(screen_pos: Vector2, right: bool) -> bool:
-	if not hand.press(pick(screen_pos), right):
-		return false
-	_hand_right = right
-	return true
-
-
 # One gesture, button down to button up, is one undo step.
 func _end_gesture(at: Vector3) -> void:
-	_hand_right = false
 	if hand.working():
 		hand.release(at)
 
 
-func _release_camera() -> void:
-	if not (_left_down and not hand.working()) and not (_right_down and not hand.working()) and not _middle_down:
-		rig.dragging = false
-		rig.end_drag()
-
-
-# The wheel zooms. With a brush on, Shift-scroll sizes the brush and
-# Ctrl-scroll sets its strength (some mice send Shift-scroll sideways).
 func _wheel(mb: InputEventMouseButton) -> void:
 	if _over_panel():
 		return
@@ -2606,6 +2620,7 @@ func _wheel(mb: InputEventMouseButton) -> void:
 	elif weather_tool == SHAPE_TOOL and (mb.shift_pressed or sideways) and mode_rules().get("broad_land", false):
 		shape_reach_by(1 if up else -1)
 	elif not sideways:
+		_interrupt_left()
 		# Toward the point under the pointer, as map apps do. Close by the place selected, toward that
 		# place itself: from high up a pointer a little off a town is kilometres off it.
 		rig.zoom(1.0 if up else -1.0, _selected_near(mb.position) if not rig.held else Vector3.ZERO)
@@ -2791,8 +2806,8 @@ func do_action(id: String) -> void:
 
 
 # X: the armed tool's other way. Part 2: the land tool raises or lowers, the
-# weather follows the prevailing wind again. Part 1: a brush swaps its two
-# buttons, so one button can do both; riches are taken away instead of added.
+# weather follows the prevailing wind again. Part 1: select the paired
+# action; riches are taken away instead of added.
 func flip_tool() -> void:
 	if locked():
 		if is_weather(weather_tool):

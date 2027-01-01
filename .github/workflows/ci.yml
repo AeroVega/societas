@@ -238,12 +238,194 @@ jobs:
           path: .scons_cache
           key: ${{ steps.objects.outputs.cache-primary-key }}
 
+  # Tachi, the research worker, runs Ubuntu x86-64 (docs/research-station.md). This keeps the core,
+  # its tests and the research runner building and passing there, with no Godot and no display.
+  linux:
+    name: Linux core and research runner ${{ matrix.shard }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      SCONS_CACHE: ${{ github.workspace }}/.scons_cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+
+      - uses: ./.github/actions/setup-scons
+
+      - name: Restore the Linux objects
+        id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: .scons_cache
+          key: ${{ runner.os }}-gcc-scons-${{ hashFiles('SConstruct', 'sim/**') }}
+          restore-keys: |
+            ${{ runner.os }}-gcc-scons-
+
+      - name: Build the native tests and the research runner
+        run: scons tests research platform=linux -j"$(nproc)"
+
+      - name: Run the native tests
+        shell: pwsh
+        run: |
+          $skip = (Get-Content tools/linux-skipped-tests.txt | Where-Object { $_ -and -not $_.StartsWith("#") }) -join ","
+          # The list is closed (flame_rules_test.cpp holds these rules on every platform): each name
+          # must still be one test, and no more may be added without changing this count.
+          $names = $skip -split ","
+          if ($names.Count -gt 6) { throw "linux-skipped-tests.txt has grown: write a test that holds on every platform" }
+          foreach ($name in $names) {
+            $said = (& build/sim_tests --count "-tc=$name") -join " "
+            if ($said -notmatch 'filters:\s*1\b') { throw "linux-skipped-tests.txt: '$name' should match one test: $said" }
+          }
+          ./tools/native-tests.ps1 -Exe build/sim_tests -Workers 4 -Exclude $skip -Stage "linux native tests" `
+            -Shard ${{ matrix.shard }} -Shards ${{ strategy.job-total }}
+
+      - name: Test the research station
+        if: matrix.shard == 1
+        env:
+          SOCIETAS_RUNNER: build/societas_research
+        run: python -m unittest discover -s tools/research/tests -v
+
+      - name: Run the example work unit
+        if: matrix.shard == 1
+        run: |
+          python - <<'PY'
+          import json, subprocess
+          m = json.load(open("tools/research/examples/manifest.json"))
+          m["build"]["commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          json.dump(m, open("build/example-manifest.json", "w"))
+          PY
+          python tools/research/research.py --queue build/research-queue submit build/example-manifest.json
+          python tools/research/research.py --queue build/research-queue run --worker local
+          cp build/research-queue/jobs/*/result.json build/example-result.json
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.shard == 1
+        with:
+          name: example-result-linux
+          path: build/example-result.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      # What goes to Tachi: take it from a run on main, or one started by hand on a branch, so that
+      # the commit built in is one that exists (a pull request's run builds its merge commit).
+      - name: Package the worker
+        if: matrix.shard == 1
+        run: |
+          mkdir -p build/worker
+          cp build/societas_research game/assets/terrain/worn_land.bin tools/research/{worker,protocol,guard,measures}.py build/worker/
+          tar -czf build/tachi-worker.tar.gz -C build/worker .
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.shard == 1
+        with:
+          name: tachi-worker
+          path: build/tachi-worker.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+      - name: Save the Linux objects
+        if: "!cancelled() && matrix.shard == 1 && github.ref == 'refs/heads/main' && steps.objects.outputs.cache-hit != 'true'"
+        uses: actions/cache/save@v4
+        with:
+          path: .scons_cache
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+
+  # The research station on Windows, where its coordinator runs: the protocol tests and the same
+  # example work unit as on Linux, from the same commit.
+  research-windows:
+    name: Research station (Windows)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      SCONS_CACHE: ${{ github.workspace }}\.scons_cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+
+      - uses: ./.github/actions/setup-scons
+
+      - name: Restore the simulation's objects
+        uses: actions/cache/restore@v4
+        with:
+          path: .scons_cache
+          key: ${{ runner.os }}-mingw-scons-${{ hashFiles('SConstruct', 'sim/**') }}
+          restore-keys: |
+            ${{ runner.os }}-mingw-scons-
+
+      - name: Build the research runner
+        shell: powershell
+        run: |
+          . ./tools/common.ps1
+          Invoke-SCons -Arguments research
+
+      - name: Test the research station
+        shell: bash
+        env:
+          SOCIETAS_RUNNER: build/societas_research.exe
+        run: python -m unittest discover -s tools/research/tests -v
+
+      - name: Run the example work unit
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, subprocess
+          m = json.load(open("tools/research/examples/manifest.json"))
+          m["build"]["commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          json.dump(m, open("build/example-manifest.json", "w"))
+          PY
+          python tools/research/research.py --queue build/research-queue submit build/example-manifest.json
+          python tools/research/research.py --queue build/research-queue run --worker local
+          cp build/research-queue/jobs/*/result.json build/example-result.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: example-result-windows
+          path: build/example-result.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  # Both sides of one commit, so that a deliberate change to the game moves both and fails neither.
+  cross-platform:
+    name: Windows and Linux measurements agree
+    needs: [research-windows, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: example-result-windows
+          path: windows
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: example-result-linux
+          path: linux
+
+      - run: python3 tools/research/compare.py windows/example-result.json linux/example-result.json --same-commit
+
   # One result for the whole run. A skipped job would read as a pass to branch
   # protection, so this always runs, and fails a skip that Changes did not ask for.
   ci:
     name: CI
     if: always()
-    needs: [changes, checks, build, native, godot, checked]
+    needs: [changes, checks, build, native, godot, checked, linux, research-windows, cross-platform]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

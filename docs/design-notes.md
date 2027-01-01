@@ -43,12 +43,14 @@ Decided Dec 4, 2026 and prototyped: the player no longer manages every biologica
 
 - **Part 1 is worldbuilding.** The player shapes the planet, its orbit, spin, star and moon, for as long as they like, or starts from a preset or seed. The world sets the difficulty and plants the conditions later stories grow from.
 - **The commit.** When ready, the player reviews the complete list of what will lock and chooses **Begin the age of life**. Everything planet-defining locks then: continent-scale shape, planet size, orbit, day, tilt, star, moon, total water and the air's makeup.
-- **The age of life.** The billions of years between are a journey over the player's own planet: the world as built, first life, oxygen, life ashore, the land turning green, a hard age where the planet's climate brings one, and the first tool users. Each chapter has an age, a place and a cause from the simulation; the flights, the close views and the wording are authored. Time stops at each chapter, and the player goes on or shapes that age ([the age of life](age-of-life.md)). What the world asks of its people, and the Part 1 dials with the story behind each, are on a page beside their naming. The planet's timeline does not carry into Part 2's sidebar.
+- **The age of life.** The billions of years between are a journey over the player's own planet: the world as built, first life, oxygen, life ashore, the land turning green, a hard age where the planet's climate brings one, and the first tool users. Each chapter has an age, a place and a cause from the simulation; the flights, the close views and the wording are authored. It plays as one continuous film that the player can pause or skip ([the age of life](age-of-life.md)). What the world asks of its people, and the Part 1 dials with the story behind each, are on a page beside their naming. The planet's timeline does not carry into Part 2's sidebar.
 - **Part 2 begins with the first tool-using species.** The player names it and learns how the world shaped where it arose and what it inherits, including at least one choice the player made.
 - **Powers in Part 2 are local and paid for.** The player can watch or spend mana on local weather and geography tools, including rain, clear skies, land shaping, river moves and salt. The society answers the changed conditions; the player does not direct it.
 - **Detail where the species has been.** Close-up landscape renders only in regions the species has discovered, generated from the place and the seed so it is the same on every visit.
 
 ### Shaping the eons (Connie, Dec 17, 2026)
+
+**Changed Dec 29, 2026 (the Let Life Unfold sprint).** The film no longer stops to offer the tools: the planet is shaped before the age of life. What follows records the first build. Its rules for shaping are still in the simulation, for worlds saved with changes in them.
 
 **Built Dec 23, 2026 as the journey through the age of life.** At every chapter from first life on, the player can take up the worldbuilding tools that age allows. What that settled:
 

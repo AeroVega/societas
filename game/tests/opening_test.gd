@@ -137,6 +137,8 @@ func _run() -> void:
 	game.automated = false
 	game.save_dir = "user://test_saves/opening_%d/" % OS.get_process_id()
 	game.settings_path = game.save_dir + "settings.cfg"
+	game.returning_profile = false
+	game._tutorial_saved = false
 	game.settings.autosave_minutes = 0
 	game.settings.reduce_motion = false
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(game.save_dir))
@@ -145,8 +147,17 @@ func _run() -> void:
 	await _scene(game.TITLE_SCENE)
 	var title = current_scene
 	_check(title._splash >= 0.0, "the first title opens with the splash")
+	_check(title._preparing.visible and title._preparing.text.contains("first launch"), "explain a long launch with the first frame of the mark")
 	_check_mark(title._emblem)
+	var backstage = load("res://scripts/opening/backstage.gd")
+	title._splash = Emblem.LENGTH
+	title._process(0.016)
+	_check(title._preparing.visible and backstage.wait, "explain the wait before compiling shaders")
+	_check(title._preparing.text.begins_with(backstage.phase()), "name the current preparation work")
+	title._process(0.016)
+	_check(title._preparing.visible and not backstage.wait, "keep the explanation up while preparing")
 	await _escape()
+	_check(not title._preparing.visible, "skipping clears the preparation message")
 	_check(title._splash < 0.0 and current_scene == title, "any key passes the splash and does nothing else")
 	_check(title._emblem._whole.modulate.a == 1.0 and not title._emblem._making.visible, "and leaves the mark whole")
 	await _until(func(): return title._menu.modulate.a > 0.99, 5.0)
@@ -170,6 +181,7 @@ func _run() -> void:
 	_check(game.stage == stage and is_instance_valid(stage), "the new-game page stands in the same field of rocks")
 	_check(not game.forming() and game._pending.is_empty() and not "sim" in current_scene, "no planet is made before the player confirms")
 	_check(current_scene._start.item_count == game.templates.size() + 2 and current_scene._table.size() == 6, "every start and all six axes are offered")
+	_check(current_scene._curated_mode and current_scene._tutorial.button_pressed, "New Game offers the recommended world with Guided tutorial ON by default on a fresh profile")
 	await _escape()
 	await _scene(game.TITLE_SCENE)
 	_check(game.stage == stage and current_scene._splash < 0.0, "going back returns to the title, without the splash")
@@ -216,6 +228,25 @@ func _run() -> void:
 	await _title()
 	other = await _new_game("skip", 3, {"size": "super_earth", "oceans": "water_world"}, game.templates.size() + 1)
 	_check(other.held and other.clean and other.runs, "and a blank slate's")
+
+	# Curated ready-made world ("A World to Begin With"): returning profile & immediate Chronicles entry.
+	await _title()
+	game.returning_profile = false
+	game._tutorial_saved = false
+	game.go_to_new_game()
+	await _scene(game.NEW_GAME_SCENE)
+	var curated_ng = current_scene
+	_check(curated_ng._curated_mode and not curated_ng._tutorial.button_pressed, "with existing saves on disk, New Game keeps Tutorial OFF by default until re-enabled")
+	curated_ng._begin_curated()
+	await _scene(game.MAIN_SCENE)
+	main = current_scene
+	var curated_ok := await _until(func(): return not main.curated_booting and main.locked() and main.play_mode() == 2 and main.planet_shown(), 45.0)
+	await process_frame
+	await process_frame
+	_check(curated_ok and int(main.state.get("seed", -1)) == 7 and main.groups().size() >= 3,
+		"the curated world enters Chronicles directly on Seed 7 with living communities")
+	_check(not main.ui.shell.guide.visible and main.ui.shell.showing() == "world",
+		"turning Tutorial off allows immediate unrestricted Chronicles play")
 
 	await _title()
 	print("  film watched in %.1f s at five times the speed, skipped in %.1f s, reduced in %.1f s" % [watched.seconds, others.skip.seconds, others.reduced.seconds])

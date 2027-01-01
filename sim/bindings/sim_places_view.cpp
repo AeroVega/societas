@@ -15,6 +15,7 @@
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
 #include "societas/sim/settlements.h"
+#include "societas/sim/street_life.h"
 #include "societas/util/parallel.h"
 
 using namespace godot;
@@ -1975,17 +1976,19 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
         const double stores_yr = g.population > 0.0 ? g.stores / g.population : 0.0;
         const int32_t empty_stores = stores_yr < 0.08 ? 1 : 0;
 
-        uint32_t shown = 0, held = 0;
+        core::culture::Known shown;
+        uint32_t held = 0;
         for (int k = 0; k < core::culture::kPractices; ++k)
-            if (g.culture.use[k] >= core::culture::kShown) shown |= 1u << k;
+            if (g.culture.use[k] >= core::culture::kShown) shown.set(static_cast<size_t>(k));
         const auto pit = peoples_map.find(g.people);
         const core::People *gp = pit != peoples_map.end() ? pit->second : nullptr;
         if (gp)
             for (int b = 0; b < core::culture::kBeliefs; ++b)
                 if (gp->culture.belief[b] >= core::culture::kBeliefHeld) held |= 1u << b;
-        const uint32_t polity = gp ? static_cast<uint32_t>(gp->culture.polity) : 0u;
+        // (A league looks like any councils' village.)
+        const uint32_t polity = !gp ? 0u : gp->culture.polity == core::culture::Polity::League ? 1u : static_cast<uint32_t>(gp->culture.polity);
         const uint32_t seat = (gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id) ? 1u : 0u;
-        const uint32_t culture_sig[] = {shown, g.culture.stone, held | (polity << 14) | (seat << 16)};
+        const uint32_t culture_sig[] = {g.culture.stone.any() ? 1u : 0u, held | (polity << 14) | (seat << 16)};
 
         uint64_t gh = geo_h;
         core::fnv1a(gh, &g.id, sizeof(g.id));
@@ -2006,8 +2009,12 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
         core::fnv1a(gh, &prov_i, sizeof(prov_i));
         core::fnv1a(gh, &g.survival.cache_cell, sizeof(g.survival.cache_cell));
         core::fnv1a(gh, culture_sig, sizeof(culture_sig));
+        for (size_t p = 0; p < shown.size(); ++p)
+            if (shown[p]) core::fnv1a(gh, &p, sizeof(p));
         core::fnv1a(gh, &res_count, sizeof(res_count));
         core::fnv1a(gh, &g.roles, sizeof(g.roles));
+        const uint32_t civics = core::civic::seen(g, s.era_years) | core::industry::seen(g);
+        core::fnv1a(gh, &civics, sizeof(civics));
 
         // Style sig from snap->people_looks
         core::fnv1a(gh, &g.people, sizeof(g.people));
@@ -2018,7 +2025,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
                             : -1;
         core::fnv1a(gh, &skey, sizeof(skey));
         for (int p = 0; p < core::culture::kPractices; ++p) {
-            if (shown & (1u << p)) {
+            if (shown[static_cast<size_t>(p)]) {
                 const int ps = lk ? (lk->practice_from[p] >= 0 ? lk->practice_from[p] : g.people) : -1;
                 core::fnv1a(gh, &ps, sizeof(ps));
             }
@@ -2026,6 +2033,11 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
 
         // TownFlow bits matching PlacesView._village_sig
         if (!g.survival.mobile()) {
+            const core::street::StormHomes torn = core::street::storm_homes(so, g, s.era_years);
+            if (torn.share > 0.0) {
+                core::fnv1a(gh, &torn.season, sizeof(torn.season));
+                core::fnv1a(gh, &torn.storm, sizeof(torn.storm));
+            }
             next_styles[g.id] = gh;
             const auto &fl = g.econ.flow;
             const auto &st = g.econ.stock;

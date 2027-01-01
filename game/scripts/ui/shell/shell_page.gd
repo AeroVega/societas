@@ -18,7 +18,7 @@ func setup(owner_shell: Control, page_args: Dictionary) -> void:
 	main = shell.main
 	args = page_args
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation", 20)
+	add_theme_constant_override("separation", 16)
 
 
 # --- What a page answers ----------------------------------------------------------------------
@@ -171,8 +171,81 @@ static func meter(share: float, colour: Color) -> ProgressBar:
 	return bar
 
 
+# A section heading with an optional quiet right-aligned note (e.g., current balance).
+func section_headed(heading: String, right_note := "", right_colour := ShellTheme.MUTED) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 7)
+	if heading != "":
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 8)
+		var title_lbl := ShellTheme.label(heading, ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font())
+		head.add_child(title_lbl)
+		if right_note != "":
+			var rn := ShellTheme.label(right_note, ShellTheme.SMALL, right_colour, ShellTheme.medium(), false)
+			rn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			head.add_child(rn)
+		box.add_child(head)
+	(into if into != null else self).add_child(box)
+	return box
+
+
+# Compact horizontal metric bar: [[label, value, colour], ...] in one quiet gilded well.
+static func metric_strip(items: Array) -> PanelContainer:
+	var plate := PanelContainer.new()
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", ShellTheme._row(ShellTheme.WELL, 10, Color(ShellTheme.ACCENT, 0.20)))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_child(row)
+	for i in items.size():
+		if i > 0:
+			var sep := ColorRect.new()
+			sep.color = Color(ShellTheme.ACCENT, 0.18)
+			sep.custom_minimum_size = Vector2(1, 0)
+			sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(sep)
+		var item: Array = items[i]
+		var col := VBoxContainer.new()
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation", 1)
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var k := ShellTheme.label(String(item[0]), ShellTheme.MIN_FONT, ShellTheme.MUTED, null, false)
+		k.clip_text = true
+		k.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		col.add_child(k)
+		var colour: Color = item[2] if item.size() > 2 else ShellTheme.TEXT
+		var v := ShellTheme.label(String(item[1]), ShellTheme.BODY, colour, ShellTheme.bold())
+		col.add_child(v)
+		row.add_child(col)
+	return plate
+
+
+# Tinted status or receipt banner: icon, bold title, optional concise body, full soft border.
+static func status_banner(icon_kind: String, heading: String, body := "", tint := ShellTheme.ACCENT) -> PanelContainer:
+	var plate := PanelContainer.new()
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", ShellTheme._row(Color(tint, 0.10), 11, Color(tint, 0.40)))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_child(col)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if icon_kind != "":
+		var sign := UiIcons.view(icon_kind, 18, tint)
+		sign.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		head.add_child(sign)
+	head.add_child(ShellTheme.label(heading, ShellTheme.BODY, tint, ShellTheme.bold()))
+	col.add_child(head)
+	if body != "":
+		col.add_child(small(body, ShellTheme.TEXT))
+	return plate
+
+
 # A row to press: a line, what it means under it, and a price or an amount at its end.
-static func choice(line: String, meaning: String, end: String, callback: Callable, end_colour := ShellTheme.MUTED) -> Button:
+static func choice(line: String, meaning: String, end: String, callback: Callable, end_colour := ShellTheme.MUTED, kind := "RowButton") -> Button:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	var words := VBoxContainer.new()
@@ -187,7 +260,15 @@ static func choice(line: String, meaning: String, end: String, callback: Callabl
 		var e := ShellTheme.label(end, ShellTheme.BODY, end_colour, ShellTheme.medium(), false)
 		e.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(e)
-	return ShellTheme.row_button(row, callback, "%s. %s %s" % [line, meaning, end])
+	return ShellTheme.row_button(row, callback, "%s. %s %s" % [line, meaning, end], kind)
+
+
+static func link_row(line: String, meaning: String, end: String, callback: Callable, end_colour := ShellTheme.MUTED) -> Button:
+	return choice(line, meaning, end, callback, end_colour, "ListRow")
+
+
+static func focus_choice(line: String, meaning: String, end: String, callback: Callable, end_colour := ShellTheme.ACCENT) -> Button:
+	return choice(line, meaning, end, callback, end_colour, "FocusRow")
 
 
 # More, for whoever wants it: a line that unfolds `fill` below it.

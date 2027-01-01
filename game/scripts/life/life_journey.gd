@@ -7,15 +7,16 @@
 # planet until the world has arrived there, and flies down to where it happened. Time never runs
 # ahead of the simulation's: the age shown is only ever between two chapters that both exist.
 #
-# At a chapter time stops. The player watches and goes on, or shapes the world with the tools of
-# worldbuilding (state "journey.tools") for as long as they like. A chapter seen can be seen again:
-# that is only a flight (`replay`), and asks the simulation for nothing.
+# It is one continuous film. A chapter's last picture is held until its words have been read and the
+# land has been looked at, and then it goes on. The player can pause, go faster, jump to the next
+# chapter or end it; a chapter seen can be seen again from the thread: that is only a flight
+# (`replay`), and asks the simulation for nothing.
 class_name LifeJourney
 extends Node
 
 signal finished          # the first people are met: their name and the choice of a mode come next
 
-enum { IDLE, WAITING, ROUND, DOWN, REST, SHAPE, ASK }
+enum { IDLE, WAITING, ROUND, DOWN, REST }
 
 const FASTER := 3.0
 const DIP := 0.45            # seconds to dark, and back (a skip; reduced motion)
@@ -25,11 +26,8 @@ const RIVERS_MS := 8000        # the longest it circles for the rivers of the ne
 const LEAD := 0.86           # how much of the time between two chapters passes going round the planet
 const AHEAD_S := [0.5, 1.2, 2.2, 3.4, 5.0]   # how far ahead the land is built (seconds of the flight)
 const RUSH := 14.0           # how much faster the weather goes by while it circles the planet
+const LOOK_S := 5.0           # how long the land is looked at once a chapter's words have been read
 const HOLD := 0.8            # the place itself is seen again this long before the camera lifts from it
-const LAND_SEEN := 0.15      # how close the land is left when the tools come out (globe radii)
-# The page of the toolbox each chapter opens on.
-const FIRST_PAGE := {LifePassages.FIRST_LIFE: "water", LifePassages.OXYGEN: "climate", LifePassages.ASHORE: "water",
-	LifePassages.ROOTS: "riches", LifePassages.PRESSURE: "water"}
 
 var main: Node
 var hud: LifeHud
@@ -62,14 +60,15 @@ var _hard_key := 0
 var _view_before := {}       # the player's camera, to go back to after a look back
 var _said := {}
 var _rest_pose := {}
+var _looked := 0.0           # at rest: how long the land has been looked at since the words were read
+var _turned := ""            # why a saved change was taken back
 var _saved := -1             # the last chapter come to rest at: a new one is kept as the autosave
 var _landed := false         # the camera is on its way to the homeland, and what stands there shows
-var _offers: Array = []      # what nature leaves open before the first camps, still to be asked
 
 # The journey holds the view: the camera, the clock and what stands on the land are its own.
 var playing: bool:
 	get:
-		return mode != IDLE and mode != SHAPE
+		return mode != IDLE
 
 
 func setup(main_node: Node) -> void:
@@ -115,12 +114,13 @@ func end_myr() -> float:
 
 # Whether the ground the camera is over is still before the first people: nothing they made shows.
 func before_people() -> bool:
-	return playing and mode != ASK and not _landing()
+	return playing and not _landing()
 
 
 func _landing() -> bool:
-	return mode == DOWN and not chapters.is_empty() and int(chapter_now()["kind"]) == LifePassages.PEOPLE \
-		and t > float(passage.get("close_to", INF)) + 1.2
+	if chapters.is_empty() or int(chapter_now().get("kind", -1)) != LifePassages.PEOPLE:
+		return false
+	return mode == REST or (mode == DOWN and t > float(passage.get("close_to", INF)) + 1.2)
 
 
 # --- Setting out ----------------------------------------------------------------------------
@@ -146,6 +146,8 @@ func begin() -> void:
 # A game opened in the middle of the ages: at rest where it was left.
 func resume() -> void:
 	replaying = false
+	paused = false   # (the menu a save is loaded from opens over a paused film)
+	fast = false
 	_read_chapters()
 	if chapters.is_empty():
 		return
@@ -168,7 +170,7 @@ func replay(i := 0) -> void:
 	_read_chapters()
 	if chapters.is_empty() or i > stage_now():
 		return
-	if mode == IDLE or mode == SHAPE:
+	if mode == IDLE:
 		_view_before = {"at": main.rig.target, "dist": main.rig.dist, "heading": main.rig.heading, "tilt": main.rig.tilt}
 	else:
 		stage.leave()
@@ -241,19 +243,13 @@ func stop() -> void:
 func toggle_pause() -> void:
 	if not playing or mode == WAITING:
 		return
-	if mode == REST:
-		go_on()
-		return
 	paused = not paused
 	hud.sync()
 
 
-# The keys while the journey holds the view.
+# The keys while the journey holds the view. Stopped, the cancel key opens the menu (to save, load or
+# leave); moving, it ends the film.
 func key(event: InputEvent) -> void:
-	if hud.asking():
-		if Controls.pressed(event, "pause") or Controls.pressed(event, "cancel"):
-			leave_alone()
-		return
 	if Controls.pressed(event, "pause"):
 		toggle_pause()
 	elif Controls.pressed(event, "speed_up"):
@@ -261,7 +257,7 @@ func key(event: InputEvent) -> void:
 	elif Controls.pressed(event, "speed_down"):
 		set_fast(false)
 	elif Controls.pressed(event, "cancel"):
-		if mode == REST:
+		if paused:
 			main.pause_menu.open()
 		else:
 			skip_all()
@@ -272,11 +268,14 @@ func set_fast(on: bool) -> void:
 	hud.sync()
 
 
-# From a rest: on to the next chapter, or out of a look back.
+# From a chapter's last picture: on to the next, to the naming of the first people, or out of a look back.
 func go_on() -> void:
-	if mode == SHAPE:
-		_put_tools_down()
-	elif mode != REST:
+	if mode != REST:
+		return
+	_turned = ""
+	if not replaying and int(chapter_now()["kind"]) == LifePassages.PEOPLE:
+		paused = false
+		_meet_them()
 		return
 	paused = false
 	if replaying and at >= _last_replayed():
@@ -305,8 +304,6 @@ func _last_replayed() -> int:
 func straight_to_people() -> void:
 	if replaying or not main.state.has("journey"):
 		return
-	if mode == SHAPE:
-		_put_tools_down()
 	asked_straight = true
 	paused = false
 	hud.going_to_people()
@@ -324,8 +321,11 @@ func skip_all() -> void:
 		skip()
 
 
-# Past this passage, to where it comes to rest.
+# Past this passage, to where it comes to rest; from there, on.
 func skip() -> void:
+	if mode == REST and _dip == 0:
+		go_on()
+		return
 	if _dip != 0 or not (mode == ROUND or mode == DOWN):
 		return
 	if mode == ROUND:
@@ -334,54 +334,6 @@ func skip() -> void:
 		_dip_to("next")
 	else:
 		_dip_to("people" if int(chapter_now()["kind"]) == LifePassages.PEOPLE and not replaying else "rest")
-
-
-# The tools come out: the camera draws back until the land around lies open, and is the player's.
-func shape() -> void:
-	if mode != REST or replaying or not can_shape():
-		return
-	var wait := HOLD if stage.covers() else 0.0
-	stage.leave()
-	mode = SHAPE
-	_clears()
-	hud.open_shaping()
-	var here: Vector3 = main.rig.target
-	main.rig.release(1.2)
-	main.sun_hold = Vector3.ZERO
-	main.rig.fly_to(here, maxf(LAND_SEEN, main.rig.dist), 2.4, 0.0, wait)
-	main.ui.visible = not main.interface_hidden
-	main.ui.on_age_opened(FIRST_PAGE.get(int(chapter_now()["kind"]), "land"))
-
-
-# The world is shaped in clear air.
-func _clears() -> void:
-	if _early > 0.0:
-		create_tween().tween_method(func(v: float):
-			if mode == SHAPE:
-				_lay_early(v), _early, 0.0, 1.6)
-
-
-# The view is the journey's again, from wherever the player left the camera.
-func _put_tools_down() -> void:
-	_enter_view()
-	_rest_pose = LifeFlight.pose_of(main.rig)
-	mode = REST
-
-
-func can_shape() -> bool:
-	var j: Dictionary = main.state.get("journey", {})
-	if j.is_empty() or replaying:
-		return false
-	for id in j["tools"]:
-		if j["tools"][id]["allowed"]:
-			return true
-	return false
-
-
-# This chapter as it was before anything in it was changed.
-func restore() -> void:
-	main.hand.abort()
-	main.sim.restore_age()
 
 
 func _ask(straight: bool) -> void:
@@ -414,11 +366,6 @@ func direct(delta: float) -> void:
 	if mode == IDLE:
 		return
 	delta = minf(delta, 0.1)
-	if mode == SHAPE:
-		hud.sync()
-		if stage.active():
-			stage.advance(delta)
-		return
 	_run_dip(delta)
 	var step := 0.0 if paused else delta * (FASTER if fast else 1.0)
 	match mode:
@@ -440,19 +387,50 @@ func direct(delta: float) -> void:
 		DOWN:
 			_step_down(step)
 		REST:
-			t += delta
-			_drift(delta)
+			var still := 0.0 if paused else delta
+			t += still
+			_drift(still)
 	if stage.active():
-		stage.advance(step if mode != REST else delta)
-		hud.sight(stage.caption)
+		stage.advance(step if mode != REST or paused else delta)
 		if stage.cue != "" and Game.soundscape:
 			Game.soundscape.life(stage.cue, chapter_now())
+	if mode == DOWN or mode == REST:
+		hud.say(_words_now())
 	hud.sync()
+	if mode == REST:
+		_look(delta)
+
+
+# The one line under the chapter's name: what the camera is looking at while it flies, and why the
+# age was what it was once it has come to rest (or on the way, where there is nothing else to say).
+func _words_now() -> String:
+	var cause := _turned if _turned != "" else String(chapter_now().get("cause", ""))
+	if mode == REST:
+		return cause
+	if stage.caption != "":
+		return stage.caption
+	for s in passage.get("sights", []):
+		if t >= s[0] and t < s[1]:
+			return s[2]
+	if passage.get("close", -1.0) < 0.0 and not passage.has("sights") and t >= float(passage["arrive"]):
+		return cause
+	return ""
+
+
+# The words have been read: they step aside, the land is seen, and the film goes on.
+func _look(delta: float) -> void:
+	if paused or _dip != 0 or not hud.read():
+		_looked = 0.0
+	else:
+		_looked += delta * (FASTER if fast else 1.0)
+	hud.looking(_looked > 0.0)
+	if _looked >= LOOK_S:
+		go_on()
 
 
 # How fast the weather goes by: it races while the ages do.
 func rush() -> float:
-	if paused and mode != REST:
+	if paused:
 		return 0.0
 	if mode != ROUND or UiMotion.reduced():
 		return 1.0
@@ -516,10 +494,10 @@ func _step_round(step: float) -> void:
 	# (It comes slowly over the world as it was made; after an age was shaped in clear air, at once.)
 	_lay_early(lerpf(float(_round["early_from"]), _early_at(at + 1), smoothstep(0.1, 1.8, t) if at > 0 and _early_at(at) > 0.0 and float(_round["early_from"]) < 0.5 else smoothstep(1.4, 5.6, t)))
 	if at == 0:
-		hud.passing(t > 2.2 and t < leave, "A young sky", "There is no oxygen in the air yet. A thin haze hangs there, and iron greens the sea.")
+		hud.passing(t > 2.2 and (t < leave or not hud.read()), "A young sky", "There is no oxygen in the air yet. A thin haze hangs there, and iron greens the sea.")
 	if _refused():
 		_turned_back()
-	elif t >= leave and _arrived() and _dip == 0:
+	elif t >= leave and _arrived() and _dip == 0 and hud.read():
 		var pose := flight.pose(t)
 		at += 1
 		_read_chapters()
@@ -542,17 +520,18 @@ func _refused() -> bool:
 		and String(main.state.get("journey", {}).get("refusal", "")) != "" and Time.get_ticks_msec() - _asked_ms > 500
 
 
+# (Only a world saved with changes in it, from when an age could be shaped, is ever refused: the age
+# is put back as it was, and the film goes on.)
 func _turned_back() -> void:
 	_asked = -1
 	asked_straight = false
 	_dip = 0
 	_dark = 0.0
 	hud.veil(0.0)
+	main.sim.restore_age()
+	_turned = "The changes saved in this age left no way on, so it is as it was before them."
 	at = stage_now()
-	myr = float(chapter_now()["years"]) / 1e6
-	main.globe.set_film_eon(myr)
-	mode = REST
-	shape()
+	_come_to_rest()
 
 
 func _go_down(from: Dictionary) -> void:
@@ -579,20 +558,10 @@ func _step_down(step: float) -> void:
 		main.society_view.sync(main.state)
 	if _dip != 0:
 		return
-	if UiMotion.reduced() and t < float(passage["close_to"]) and t >= _still_ends() - DIP:
+	if UiMotion.reduced() and t < float(passage["close_to"]) and t >= _still_ends() - DIP and hud.read():
 		_dip_to("rest")
 	elif t >= float(passage["seconds"]):
-		if int(chapter_now()["kind"]) == LifePassages.PEOPLE and not replaying:
-			_meet_them()
-		elif int(chapter_now()["kind"]) == LifePassages.WORLD and not replaying:
-			# The world as it was made asks for nothing more to be done to it: on.
-			if UiMotion.reduced():
-				_dip_to("next")
-			else:
-				_ask(false)
-				_go_round((passage["flight"] as LifeFlight).pose(float(passage["seconds"])))
-		else:
-			_rest()
+		_rest()
 
 
 # The picture at a moment of a passage.
@@ -621,20 +590,19 @@ func _show_passage(x: float) -> void:
 	if close >= 0.0:
 		stage.show_at(x - close, float(passage["close_to"]) - x)
 	hud.arrived(x >= float(passage["arrive"]))
-	for s in passage.get("sights", []):
-		if x >= s[0]:
-			hud.sight(s[2] if x < s[1] else "")
 
 
 func _rest() -> void:
 	mode = REST
 	main.region_view.ahead = []
 	t = 0.0
+	_looked = 0.0
 	_rest_pose = (passage["flight"] as LifeFlight).pose(float(passage["seconds"]))
-	hud.resting()
+	hud.arrived(true)
 	_say("rest")
 	# A chapter reached is a place to come back to.
-	if not replaying and stage_now() != _saved and Game.settings.autosave_minutes > 0 and not Game.automated:
+	var between := not int(chapter_now()["kind"]) in [LifePassages.WORLD, LifePassages.PEOPLE]
+	if not replaying and between and stage_now() != _saved and Game.settings.autosave_minutes > 0 and not Game.automated:
 		main.save_moment()
 	_saved = stage_now()
 
@@ -653,77 +621,24 @@ func _drift(delta: float) -> void:
 
 
 func _meet_them() -> void:
-	_offers = _open_offers()
-	_ask_next()
+	for o in _open_offers():
+		_decline(o[0])
+	main.globe.set_life_marker(Vector3.UP, 0.0, 1.0)
+	_leave_view()
+	main.rig.fly_to(chapter_now()["place"], main.LAND_DIST, 1.6)
+	finished.emit()
 
 
 # --- What nature leaves open ------------------------------------------------------------------------
 
-# Before the first camps are named, up to three things may still go one way or another (state
-# "eon": a herd that could cross in the ice age, the range of the nearest herd, one more wild
-# lineage that could live on near the camps). Each is asked once; left alone, nature decides.
+# Clears any pending pre-play offers (glaciation, herd passage, refuge) so nature decides.
 func _open_offers() -> Array:
 	var eon: Dictionary = main.state.get("eon", {})
 	var out := []
-	for id in ["glaciation", "herd", "refuge"]:
+	for id in ["refuge", "glaciation", "herd"]:
 		if not (eon.get(id, {}) as Dictionary).is_empty():
 			out.append([id, eon[id]])
 	return out
-
-
-func _ask_next() -> void:
-	if _offers.is_empty():
-		hud.close_card()
-		main.globe.set_life_marker(Vector3.UP, 0.0, 1.0)
-		_leave_view()
-		main.rig.fly_to(chapter_now()["place"], main.LAND_DIST, 1.6)
-		finished.emit()
-		return
-	mode = ASK
-	main.rig.release()
-	main.sun_hold = Vector3.ZERO
-	var id: String = _offers[0][0]
-	var o: Dictionary = _offers[0][1]
-	var radius: float = main.state["params"]["radius_km"]
-	var where: Vector3 = o["to"] if id == "glaciation" else o["direction"]
-	var reach := 380.0 if id == "glaciation" else float(o["radius_km"])
-	main.globe.set_life_marker(where, reach, radius, Palette.LIFE_RING)
-	main.rig.fly_to(where, clampf(reach * 4.2 / radius, 0.09, 1.4), 2.6)
-	match id:
-		"glaciation":
-			hud.ask("The great glaciation", Game.sentence(String(o["name"])),
-				"The sea falls as ice gathers. A shelf joins two shores, and this herd could cross before the sea returns. The ring marks the far shore; only suitable ground there can keep them.",
-				[["Help the herd cross", "", func(): _settle("The herd crossed, and stayed when the sea rose again.", func(): main.sim.glaciation(true))]], leave_alone)
-		"herd":
-			var options := []
-			for change in [1, -1]:
-				options.append(["%s (%d km)" % ["Open a passage" if change > 0 else "Close a passage", roundi(float(o["radius_km"]) * (1.0 + change * 0.5))], "",
-					func(): _settle("The herd's range has changed.", func(): main.sim.herd_passage(change))])
-			hud.ask("The last migration", Game.sentence(String(o["name"])),
-				"The nearest wild herd ranges up to %d km from here. Open a passage to new grazing, or close one and keep it near." % roundi(float(o["radius_km"])), options, leave_alone)
-		"refuge":
-			var options := []
-			for option in o["options"]:
-				options.append([Game.sentence(String(option["name"])), "%s. If people ever tame it: %s." % [Game.sentence(String(option["wild"])), option["role"]],
-					func(): _settle("Wild %s lives on near the first camps." % option["name"], func(): main.sim.choose_refuge(option["kind"]))])
-			hud.ask("A refuge near the first camps", "Room for one more lineage",
-				"One more wild lineage could live on here as the climate shifts. Shelter one, or leave the land as it is. Only suitable ground within %d km can support it." % int(o["radius_km"]), options, leave_alone)
-
-
-func _settle(words: String, order: Callable) -> void:
-	if _offers.is_empty():
-		return
-	order.call()
-	_offers.pop_front()
-	main.ui.flash(words)
-	_ask_next()
-
-
-func leave_alone() -> void:
-	if _offers.is_empty():
-		return
-	_decline(_offers.pop_front()[0])
-	_ask_next()
 
 
 func _decline(id: String) -> void:
@@ -817,6 +732,7 @@ func _still_ends() -> float:
 # the dark leads on from it (_step_down).
 func _come_to_rest(still := false) -> void:
 	stage.leave(true)
+	hud.hush()
 	var years := float(chapter_now()["years"]) / 1e6
 	myr = float(chapters[maxi(at - 1, 0)]["years"]) / 1e6
 	var place: Vector3 = chapter_now()["place"]
@@ -835,12 +751,7 @@ func _come_to_rest(still := false) -> void:
 	_said = {"way": true}
 	t = float(passage["seconds"])
 	_show_passage(t)
-	if int(chapter_now()["kind"]) == LifePassages.WORLD and not replaying:
-		return
-	if int(chapter_now()["kind"]) == LifePassages.PEOPLE and not replaying:
-		_say("rest")   # their land; they are named from here (_step_down)
-	else:
-		_rest()
+	_rest()
 	main.region_view.sync_now()
 
 

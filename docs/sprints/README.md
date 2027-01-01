@@ -6,10 +6,11 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 - [Legendary biomes](legendary-biomes-plan.md): nine rare place concepts, endemic wildlife, and revised planet-level rarity for legendary beasts. Planning only; implementation waits for PR #133 and owner direction.
 - [Full technology web expansion](full-technology-web-plan.md): brainstorming from stone tools to modern civilization, building on existing phases. Planning only.
-
+- [Let Life Unfold](let-life-unfold.md): the Age of Life as one continuous film, with timings, limits and what awaits the owner's judgement.
 - [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
 
-- [Answering the December 27 playtest](december-27-playtest-plan.md): **the proposed current work plan.** Five player-focused sprints, starting with a trustworthy settlement decision.
+- [December 29 blind playtest](december-29-blind-playtest-plan.md) sets out five sprints, starting with guided first steps.
+- [Answering the December 27 playtest](december-27-playtest-plan.md) covers five earlier sprints, starting with a trustworthy settlement decision.
 - [Answering the December 24 playtest](december-24-playtest-plan.md): completed work and earlier playtest evidence.
 - [The road ahead](the-road-ahead.md): longer-term directions from many faiths and fingerprints to rare disasters and sky and light.
 - [Engagement and retention](engagement-and-retention-ideas.md): local history playback and parked ideas for world cards and a history scrubber.
@@ -20,11 +21,26 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [The baseline](research-baseline.md) measures 30 worlds under the Phase 8 rules: where development stalls, a proposed scorecard, and what Connie is asked to decide.
+- [Farming, migration and the screening funnel](farming-migration-screening.md) tries two existing numbers on the research station: what changes, and whether it carries to the game's own planet.
+- [Before the Village](before-the-village.md) tries two rules for people without a village, alone and together: whether they settle too early, and whether only villages may divide.
+- [Buildings that show what happened to them](building-states.md) gives homes storm-torn, mending and patched models, and plans a larger library of building states.
+- [The Village Speaks](the-village-speaks.md) makes a village close up show its own condition, from plenty to flood and clean-up, with matched clips of one village, a blind viewing by models, costs and gaps.
+- [A World to Begin With](a-world-to-begin-with.md) adds a curated ready-made New Game experience (Seed 7 straight into Chronicles) with a default-ON Guided tutorial toggle, preserves full custom worldbuilding and cinematics, upgrades the one-step-at-a-time onboarding flow with independent practice and contextual Mana/Acumen disclosure, and includes before/after clips and a spoiler-free blind playtest observation sheet.
+- [A World That Explains Itself](a-world-that-explains-itself.md) follows a local salt source through access, production, trade and use, and compares a Rain outlook with the outcome the simulation recorded.
+- [A Civilization You Can Understand](a-civilization-you-can-understand.md) introduces progressive disclosure for Mana powers and Acumen choices and a single legible decision loop on World, Place and Generations, with before/after views and a 30-year playthrough check.
+- [The Planet in Your Hand](the-planet-in-your-hand.md) shows the same right drags and camp visit before and after the camera change, plus repeated terrain actions.
+- [A First Foothold](a-first-foothold.md) covers the first continent edit and a community's response to rain, with both opening clips.
+
+- [Terrain performance recovery](terrain-recovery.md) compares the same post-#133 world across graphics presets, during edits and on the way down from orbit.
+- [Industry and networks](phase-8-industry-networks.md): Phase 8 of the technology web. Workshops, engines, railways and steamers from real materials, evidence over six seeds, what does not yet arise unaided, a playtest guide and the Phase 9 handoff.
+- [Food, sea and reunion](phase-5-food-sea-reunion.md): Phase 5 of the technology web. Four practices for living without fields and for the sea, voyages that find other peoples and kin who meet again, evidence over six seeds, one failing check that needs a decision, a playtest guide and the Phase 6 handoff.
 - [A decision that can be trusted](a-decision-that-can-be-trusted.md): Sprint 1 of the December 27 plan. One place's situation, prices, forecast, steady buttons and receipt, honest rain advice and voices, with an owner playtest guide.
 - [Volumetric clouds](volumetric-clouds.md) follows Kudau from orbit through its eyewall, compares all three graphics presets and measures the cost against current main.
 - [Living weather](living-weather.md): each planet's own storms, one sky from orbit to the village, storms as history, and a layer that shows what is normal and what a change will do. One storm is followed from the open sea to the Record, with films, measurements and an owner playtest guide.
 - [Performance scorecard](performance-scorecard.md) covers repeated frame and simulation measurements, observation independence and matched captures.
 
+- [Legendary biomes](legendary-biomes.md): the design of nine extraordinary countries, two of them built (Glasswood and Mirror Basin) with their own animals and what peoples make of them, and two or three kinds of beast on every habitable planet. **Stopped for Connie's judgement before the other seven.** It gives the secret away after the playtest checklist.
 - [Legendary beasts and rare wildlife](legendary-beasts.md): eight giants that very few worlds have, how rare they measure, what an encounter does to a society, films, performance and a playtest guide. **It gives the secret away.**
 - [Living ecology](living-ecology.md): the planet's animals as populations before, beside and without people, how peoples use, name and breed them, 45 models that move, with films, measurements and an owner playtest guide.
 - [A reliable journey](a-reliable-journey.md): visits that can be broken off, a camera that stays out of the hills, labels that say where the view is, `G` and Back that return the view, and calmer flights in the ages, with measurements, films and an owner playtest list.

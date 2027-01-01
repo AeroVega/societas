@@ -239,15 +239,12 @@ TEST_CASE("the known land is centred on the start the player chose, not the eons
     CHECK(angle_between(sp.origin, picked.species.origin) * sim.params().radius_km > 3000.0);
     const SocietyWorld &w = sim.society_world();
     CHECK(angle_between(w.home(), start) * sim.params().radius_km < 120.0);
-    // Every group, now and fifty years on, is inside the reach measured from the start.
-    auto all_inside = [&] {
-        for (const Group &grp : sim.society().groups)
-            if (w.distance_km(w.home(), w.grid().center(grp.cell)) > people::kMaxKnownKm + 1.0) return false;
-        return true;
-    };
-    CHECK(all_inside());
+    // Every group is inside the reach measured from the start; fifty years on, on land its people know (the disc round
+    // the start, and what lies round every place a group has lived).
+    for (const Group &grp : sim.society().groups)
+        CHECK(w.distance_km(w.home(), w.grid().center(grp.cell)) <= people::kMaxKnownKm + 1.0);
     run_years(sim, 50.0);
-    CHECK(all_inside());
+    for (const Group &grp : sim.society().groups) CHECK(knows_cell(sim.society(), w, grp.cell));
     CHECK(sim.society().known_km <= people::kMaxKnownKm);
     // The weather tools reach what is near the start and refuse what is not.
     int near = -1, beyond = -1;

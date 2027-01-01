@@ -164,6 +164,22 @@ static func theme() -> Theme:
 	t.set_stylebox("hover_pressed", "RowButton", _row(Color(ACCENT, 0.22), 10, Color(UiTheme.GOLD_BRIGHT, 0.72)))
 	t.set_stylebox("disabled", "RowButton", _row(Color(ACCENT, 0.025), 10, Color(ACCENT, 0.06)))
 
+	# Editorial hairline row: quiet navigation and lists without heavy stacked boxes.
+	t.set_type_variation("ListRow", "Button")
+	t.set_stylebox("normal", "ListRow", _list_row(Color(ACCENT, 0.0), Color(ACCENT, 0.16)))
+	t.set_stylebox("hover", "ListRow", _list_row(Color(ACCENT, 0.09), Color(ACCENT, 0.44)))
+	t.set_stylebox("pressed", "ListRow", _list_row(Color(ACCENT, 0.17), UiTheme.GOLD_BRIGHT))
+	t.set_stylebox("hover_pressed", "ListRow", _list_row(Color(ACCENT, 0.17), UiTheme.GOLD_BRIGHT))
+	t.set_stylebox("disabled", "ListRow", _list_row(Color(ACCENT, 0.0), Color(ACCENT, 0.08)))
+
+	# Highlighted attention row: what needs the player's eye right now.
+	t.set_type_variation("FocusRow", "Button")
+	t.set_stylebox("normal", "FocusRow", _row(Color(ACCENT, 0.10), 11, Color(ACCENT, 0.42)))
+	t.set_stylebox("hover", "FocusRow", _row(Color(ACCENT, 0.17), 11, Color(UiTheme.GOLD_BRIGHT, 0.72)))
+	t.set_stylebox("pressed", "FocusRow", _row(Color(ACCENT, 0.24), 11, UiTheme.GOLD_BRIGHT))
+	t.set_stylebox("hover_pressed", "FocusRow", _row(Color(ACCENT, 0.24), 11, UiTheme.GOLD_BRIGHT))
+	t.set_stylebox("disabled", "FocusRow", _row(Color(ACCENT, 0.04), 11, Color(ACCENT, 0.14)))
+
 	# Words that go somewhere: Back, close, a people's name.
 	t.set_type_variation("QuietButton", "Button")
 	t.set_stylebox("normal", "QuietButton", _quiet(Color(ACCENT, 0.0)))
@@ -195,11 +211,11 @@ static func theme() -> Theme:
 		t.set_color("font_selected_color", c, GOLD_TITLE)
 		t.set_color("font_unselected_color", c, MUTED)
 		t.set_color("font_hovered_color", c, GOLD_SOFT)
-		t.set_color("font_disabled_color", c, Color(MUTED, 0.40))
+		t.set_color("font_disabled_color", c, Color(MUTED, 0.60))
 		t.set_font("font", c, heading_font())
 
 	# Keyboard focus: bright gold-leaf ring on every kind of button.
-	for c in ["Button", "PrimaryButton", "RowButton", "QuietButton", "TabButton"]:
+	for c in ["Button", "PrimaryButton", "RowButton", "ListRow", "FocusRow", "QuietButton", "TabButton"]:
 		var ring := UiTheme._box(Color(0, 0, 0, 0), Color(UiTheme.GOLD_BRIGHT, 0.92), 5, 6)
 		ring.draw_center = false
 		ring.set_border_width_all(2)
@@ -231,6 +247,15 @@ static func _tab(ground: Color, line: Color) -> StyleBoxFlat:
 
 static func _row(c: Color, margin := 10, border := Color(0, 0, 0, 0)) -> StyleBoxFlat:
 	return UiTheme._box(c, border, 4, margin)
+
+
+static func _list_row(ground: Color, rule: Color) -> StyleBoxFlat:
+	var s := UiTheme._box(ground, rule, 3, 8)
+	s.set_border_width_all(0)
+	s.border_width_bottom = 1
+	s.content_margin_left = 6
+	s.content_margin_right = 6
+	return s
 
 
 # Its words line up with the text around it; its ground reaches past them.
@@ -279,20 +304,31 @@ static func button(text: String, callback: Callable, kind := "") -> Button:
 
 
 # A button that is a whole row: `content` lays out inside it and sets its height.
-static func row_button(content: Control, callback: Callable, spoken_name: String) -> Button:
-	var b := button("", callback, "RowButton")
+static func row_button(content: Control, callback: Callable, spoken_name: String, kind := "RowButton") -> Button:
+	var b := button("", callback, kind)
 	b.accessibility_name = spoken_name
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var pad := 8 if kind == "ListRow" else (11 if kind == "FocusRow" else 10)
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(content)
-	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, pad)
 	var fit := func():
-		var want := content.get_combined_minimum_size().y + 20.0
+		var want := content.get_combined_minimum_size().y + pad * 2.0
 		if not is_equal_approx(b.custom_minimum_size.y, want):
 			b.custom_minimum_size.y = want
 	content.minimum_size_changed.connect(fit)
 	fit.call()
 	return b
+
+
+# A list that scrolls down. The bar's room is kept while it is hidden: with AUTO, showing the bar narrows
+# the text, a line wraps, the bar goes again, and wrapped labels report their height a step late, so the
+# two chased each other within one frame until the game died. tools/ci.ps1 keeps every list built here.
+static func scroller() -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	return scroll
 
 
 # A dialog's inside: what it says scrolls if the window is too short, and the
@@ -303,8 +339,7 @@ static func dialog(panel: PanelContainer, width: float) -> Array:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 18)
 	panel.add_child(column)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scroll := scroller()
 	scroll.follow_focus = true
 	column.add_child(scroll)
 	var middle := VBoxContainer.new()

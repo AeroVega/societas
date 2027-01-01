@@ -30,7 +30,8 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
     }
     REQUIRE(site >= 0);
     auto &g = add_group(s, world, site, 500, 1);
-    g.culture.known = g.culture.stone = 1u << culture::kGranaries;
+    g.culture.known.reset().set(culture::kGranaries);
+    g.culture.stone = g.culture.known;
     detail::Ctx x{s, world, sp, {}};
     CHECK(s.finds.empty());
     CHECK(g.econ.stock[kCopper] == 0);
@@ -88,7 +89,7 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
 
 TEST_CASE("geology: save round-trips goods and keeps wild food separate") {
     WorldConfig cfg;
-    cfg.seed = 1;
+    cfg.seed = 2;  // (the first people of seed 1 live beside copper)
     cfg.grid_level = 4;
     cfg.climate_level = 3;
     cfg.use_presets = true;
@@ -163,7 +164,7 @@ TEST_CASE("phase 4: geological ore provinces have no 155 km cube blocks and rare
     sim.apply(Command::of(CommandType::Commit));
     auto &world = sim.society_world_mut();
     REQUIRE(world.ready());
-    REQUIRE(world.ore_rule() == 1);
+    REQUIRE(world.ore_rule() == 2);
 
     const HexGrid &grid = world.grid();
     const int n = grid.cell_count();
@@ -250,7 +251,7 @@ TEST_CASE("phase 4: deposits age, require digging shafts, run dry, and v60 saves
     }));
     const double no_shaft = detail::ore_yield_factor(s, g, bed);
     CHECK(no_shaft < 0.30);
-    g.culture.known |= 1u << culture::kMasonry;
+    g.culture.known.set(culture::kMasonry);
     g.culture.use[culture::kMasonry] = 1.0f;
     const double with_shaft = detail::ore_yield_factor(s, g, bed);
     CHECK(with_shaft > no_shaft * 2.0);

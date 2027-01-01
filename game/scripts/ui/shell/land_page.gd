@@ -7,6 +7,7 @@ extends ShellPage
 
 # ResourceKind (sim/modes.h).
 const DEPOSIT := 1
+const SALT := 2
 const WILD := 4
 const STOCK := 5
 const KEPT := 8
@@ -140,8 +141,11 @@ func _group(heading: String, rows: Array) -> void:
 				continue
 			any = true
 			var can: bool = plan.get("affordable", false)
+			var meaning := "%s, to %s" % [sentence(String(plan["before"])), String(plan["after"])]
+			if int(r["kind"]) == SALT:
+				meaning = "Create a local source to work" if plan["add"] else "Remove the source · stores stay"
 			box.add_child(choice(deed(String(plan["name"]), String(_site.get("place", ""))),
-				"%s, to %s" % [sentence(String(plan["before"])), String(plan["after"])],
+				meaning,
 				"" if main.free_play() else "%s Mana" % Part2Hud.mana_price(float(plan.get("cost", 0.0))), func(): _open(plan),
 				ShellTheme.MANA if can else ShellTheme.LOSS))
 		if not any:

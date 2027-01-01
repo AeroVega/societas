@@ -43,7 +43,8 @@ constexpr double kShunPull = 0.65;           // and by this much, at the most fe
 constexpr double kStoryYears = 18.0;         // a people's storm entries come at least this far apart, save the worst
 constexpr double kReadyStoryYears = 45.0;    // and this far where the storm found them ready, which is less to tell
 constexpr double kGoodRainYears = 25.0;      // a region's good rains are told at most once a generation
-constexpr size_t kMaxRecent = 48;            // strikes kept for the view
+constexpr size_t kMaxRecent = 48;            // strikes kept for the view (State::keep)
+constexpr double kRepairYears = 1.0;         // what a strike did to a village's homes shows this long
 constexpr size_t kMaxScars = 12;             // exposed shores a people remembers
 constexpr size_t kMaxClosures = 64;
 
@@ -155,6 +156,9 @@ struct State {
     std::vector<Hit> hits;            // this season's
     std::vector<Closure> closures;
     std::vector<Strike> recent;       // newest last
+    // Adds a strike; past kMaxRecent one goes: the oldest already repaired, else the one of the weakest wind. A
+    // great storm reaches more villages than there is room for, and most of them it hardly touches.
+    void keep(const Strike &k);
     std::vector<Region> regions;      // by region id
     double done_years = -1e30;        // the hour of the last strike applied
 

@@ -173,6 +173,7 @@ func _initialize() -> void:
 	_check_otherworlds(state)
 	_check_flight_stability()
 	_check_lifecycle_and_async_regressions(sim)
+	_check_terrain_sea_level_alignment()
 	_check_observation()
 	if _failures == 0:
 		print("PASS")
@@ -434,6 +435,20 @@ func _check_wider_world() -> void:
 	_check(unbuilt.is_empty() and chosen.size() >= 37, "every home, granary, boat and herd the land calls for has its model (%d)" % chosen.size())
 	if not unbuilt.is_empty():
 		print("    no model: ", ", ".join(unbuilt))
+	# A home torn by a storm, under repair and patched (building_states.py).
+	var states := {}
+	var astray: Array[String] = []
+	for k: String in SceneryAssets.keys():
+		var whole := SceneryAssets.whole(k)
+		if whole != k:
+			var state := k.get_slice("/", 0).get_slice("_", k.get_slice("/", 0).get_slice_count("_") - 1)
+			states[state] = int(states.get(state, 0)) + 1
+			if not SceneryAssets.has(whole) or SceneryAssets.in_state(whole.get_base_dir(), state) != k.get_base_dir():
+				astray.append(k)
+	_check(astray.is_empty() and states.size() == 3 and states.values().all(func(n: int) -> bool: return n == states.torn and n >= 150),
+		"every home a storm can open has its torn, mending and patched models (%s; astray %s)" % [states, ", ".join(astray)])
+	_check(SceneryAssets.whole("town_house/cottage") == "town_house/cottage" and SceneryAssets.in_state("hut/yurt", "torn") == "hut/yurt",
+		"and one without them stays whole")
 	var W: Dictionary = {"daub": 0, "timber": 1, "mudbrick": 2, "stone": 3}
 	_check(places.local_home("hut/settled", 1, 7, W.daub, false, 2, 0.3) == "hut/yurt"
 		and places.local_home("hut/settled", 0, 3, W.timber, false, 0, 0.3) == "hut/hide_tent"
@@ -455,6 +470,13 @@ func _check_wider_world() -> void:
 		and places.harbour_boat("boats/moored", 2, 10, 0, 0.5) == "boats/dhow" and places.harbour_boat("boats/moored", 2, 14, 0, 0.5) == "boats/junk"
 		and places.harbour_boat("boats/moored", 0, 3, 0, 0.3) == "boats/kayak",
 		"granaries and ships follow the land: rice barns, clay bins, dhows, junks and kayaks")
+	var planks: int = 1 << places.PLANK_SHIPS
+	var felt: int = 1 << places.MILK_FELT
+	_check(places.harbour_boat("boats/moored", 0, 8, 0, 0.5, planks) == "boats/cog"
+		and places.harbour_boat("boats/rowing", 1, 8, 0, 0.9, planks) == "boats/rowing"
+		and places.local_home("hut/settled", 1, 8, W.daub, false, 2, 0.2, felt) == "hut/yurt"
+		and places.local_home("hut/settled", 1, 14, W.daub, false, 2, 0.2, felt) != "hut/yurt",
+		"plank ships lead sea harbours and not river landings, and felt-making herders raise tents outside the tropics")
 	_check(places.local_pen(2, 3, 100.0, 0.5) == "livestock_pen/reindeer" and places.local_pen(2, 12, 100.0, 0.3) == "livestock_pen/zebu"
 		and places.local_pen(2, 10, 100.0, 0.3) == "livestock_pen/camels" and places.local_pen(2, 5, 100.0, 0.3) == "livestock_pen/bactrians"
 		and places.local_pen(2, 7, 2000.0, 0.3) == "livestock_pen/yak" and places.local_pen(2, 11, 2000.0, 0.3) == "livestock_pen/llamas"
@@ -760,3 +782,69 @@ func _check_lifecycle_and_async_regressions(sim: RefCounted) -> void:
 	sim.prepare_farm_layout()
 	var tex = sim.commit_farm_layout()
 	_check(tex == null or tex is ImageTexture, "async farm layout prepare/commit returns a valid texture or null")
+
+
+func _check_terrain_sea_level_alignment() -> void:
+	# Regression check: when ocean_level_m drifts to a double whose float32 value rounds downward,
+	# tiles with a populated surface_m (coastal/lake tiles) must still align with ground_gaps()
+	# to well below 1 mm on every interior vertex.
+	var sim: RefCounted = ClassDB.instantiate("SimCore")
+	sim.new_planet({"seed": 1, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 4})
+	sim.run_ticks_now(1)
+	sim.set_params({"ocean_level_m": -30.6255946436374})
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var sea: float = float(sim.get_state()["params"]["ocean_level_m"])
+	const LEVEL := 3
+	const SIDE := 33
+	const EXAG := 12.0
+	var entries := []
+	var c_faces := PackedInt32Array()
+	var c_levels := PackedInt32Array()
+	var c_txs := PackedInt32Array()
+	var c_tys := PackedInt32Array()
+	var c_revs := PackedInt64Array()
+	for face in 6:
+		for ty in 8:
+			for tx in 8:
+				var built: Dictionary = sim.build_terrain_tile_arrays(face, LEVEL, tx, ty, SIDE, EXAG)
+				if not built.get("has_known", false):
+					continue
+				var arrays: Array = built.get("arrays", [])
+				if arrays.size() <= Mesh.ARRAY_VERTEX:
+					continue
+				entries.append(built)
+				c_faces.append(face)
+				c_levels.append(LEVEL)
+				c_txs.append(tx)
+				c_tys.append(ty)
+				c_revs.append(int(built.get("revision", 0)))
+				if entries.size() >= 12:
+					break
+			if entries.size() >= 12:
+				break
+		if entries.size() >= 12:
+			break
+	sim.commit_terrain_tiles(c_faces, c_levels, c_txs, c_tys, c_revs)
+	var worst_drawn := 0.0
+	var checked_verts := 0
+	var zero_foot := PackedVector3Array([Vector3.ZERO])
+	for built in entries:
+		var verts: PackedVector3Array = built["arrays"][Mesh.ARRAY_VERTEX]
+		var anchor: Vector3 = built.get("anchor", Vector3.ZERO)
+		var xforms := PackedFloat32Array()
+		var offsets := PackedInt32Array()
+		var anchors := PackedVector3Array()
+		for j in range(1, SIDE - 1):
+			for i in range(1, SIDE - 1):
+				var v := verts[j * SIDE + i]
+				anchors.append(anchor)
+				offsets.append(xforms.size())
+				xforms.append_array(PackedFloat32Array([1e-7, 0, 0, v.x, 0, 1e-7, 0, v.y, 0, 0, 1e-7, v.z, 0, 0, 0, 0]))
+		var gaps: PackedFloat64Array = sim.ground_gaps(xforms, offsets, anchors, zero_foot, EXAG)
+		for k in offsets.size():
+			worst_drawn = maxf(worst_drawn, absf(gaps[k * 2 + 1]))
+		checked_verts += offsets.size()
+	_check(absf(sea - (-30.6255946436374)) < 1e-4 and entries.size() > 0 and checked_verts > 0 and worst_drawn < 0.001,
+		"coastal terrain vertices align with drawn ground under drifted sea level (sea=%.6f tiles=%d verts=%d worst=%.6f m)"
+		% [sea, entries.size(), checked_verts, worst_drawn])

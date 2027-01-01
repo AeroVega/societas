@@ -72,7 +72,10 @@ var _tex_known: ImageTexture  # Part 2: per-hex known-land inward ramp (0 unknow
 var _tex_lake: ImageTexture   # Part 2: per-hex lake surface (m), salinity, log10(area_km2), presence
 var _lake_key := 0
 var _tex_marks: ImageTexture        # lava, ejecta and the ground's own colour (_sync_marks)
-var _relief_chart: Texture2DArray   # the small relief, a cube face a layer
+var _relief_chart: Texture2DArray   # the planet's broad ground, a cube face a layer
+static var _paint_noise: ImageTexture3D  # the painter's smooth noise (SimCore.paint_noise_slices)
+static var _worn_land: ImageTexture  # the sheet of worn country laid over it (SimCore.worn_land_image)
+var _relief_waters: Texture2DArray  # and its lakes
 var _marks_planet := -1
 var _marks_key := -1
 var _marks_ms := -100000
@@ -344,9 +347,10 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
 			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_reach",
-			"open_world", "life_grow", "hard_age_shown", "data_marks", "marks_on", "relief_chart", "relief_chart_on",
+			"open_world", "life_grow", "hard_age_shown", "data_marks", "marks_on", "relief_chart", "relief_waters", "worn_land", "paint_noise", "relief_chart_on",
 			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on",
-			"forecast_map", "forecast_ramp", "forecast_style", "forecast_steps", "forecast_sea_only", "forecast_on"]:
+			"forecast_map", "forecast_ramp", "forecast_style", "forecast_steps", "forecast_sea_only", "forecast_on",
+			"wonder_count", "wonder_heart", "wonder_east", "wonder_state", "wonder_map"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
 			m.set_shader_parameter(key, v)
@@ -670,7 +674,7 @@ func _sync_marks(sim: RefCounted, state: Dictionary) -> void:
 	if not state.get("paused", false) and now - _marks_ms < 200:
 		return
 	var key := int(state.get("shaping", {}).get("craft_serial", 0))
-	var terrain := int(state.get("terrain_serial", 0))
+	var terrain := hash([int(state.get("terrain_serial", 0)), int(sim.get_texture_lake_key())])
 	var marks := key != _marks_key
 	var chart := terrain != _chart_key
 	if not marks and not chart:
@@ -680,11 +684,19 @@ func _sync_marks(sim: RefCounted, state: Dictionary) -> void:
 	_marks_ms = now
 	var made := {}
 	_marks_made = made
+	# Prepare the two static images beside the first chart. Only texture
+	# creation and binding need the main thread at handover.
+	var need_sheet := chart and _worn_land == null
+	var need_noise := chart and _paint_noise == null
 	_marks_task = WorkerThreadPool.add_task(func():
 		if marks:
 			made["marks"] = sim.marks_image()
 		if chart:
-			made["faces"] = sim.relief_chart(), false, "ground marks")
+			made["faces"] = sim.relief_chart()
+			if need_sheet:
+				made["sheet"] = sim.worn_land_image()
+			if need_noise:
+				made["noise"] = SimCore.paint_noise_slices(), false, "ground marks")
 
 
 func _finish_marks() -> void:
@@ -702,22 +714,38 @@ func _finish_marks() -> void:
 				_tex_marks.update(image)
 		_set_surface("marks_on", 0.0 if image == null else 1.0)
 	var faces: Array = _marks_made.get("faces", [])
-	_marks_made = {}
 	if not faces.is_empty():
 		if _relief_chart != null:
 			for f in faces:
 				_relief_chart.update_layer(f["image"], int(f["face"]))
+				_relief_waters.update_layer(f["water"], int(f["face"]))
 		elif faces.size() == 6:
 			var layers: Array[Image] = []
+			var waters: Array[Image] = []
 			for f in faces:
 				layers.append(f["image"])
+				waters.append(f["water"])
 			_relief_chart = Texture2DArray.new()
 			_relief_chart.create_from_images(layers)
+			_relief_waters = Texture2DArray.new()
+			_relief_waters.create_from_images(waters)
 			_set_surface("relief_chart", _relief_chart)
-			_set_surface("relief_chart_on", 1.0)
+			_set_surface("relief_waters", _relief_waters)
+			if _worn_land == null:
+				var worn: Image = _marks_made["sheet"]
+				if worn != null:
+					_worn_land = ImageTexture.create_from_image(worn)
+			if _paint_noise == null:
+				var slices: Array[Image] = _marks_made["noise"]
+				_paint_noise = ImageTexture3D.new()
+				_paint_noise.create(Image.FORMAT_RGBAH, slices[0].get_width(), slices[0].get_height(), slices.size(), false, slices)
+			_set_surface("paint_noise", _paint_noise)
+			_set_surface("worn_land", _worn_land)
+			_set_surface("relief_chart_on", 0.0 if _worn_land == null else 1.0)
 		else:
 			_marks_from[0].forget_relief_chart()  # a new array needs all six
 			_chart_key = -1
+	_marks_made = {}
 	_sync_marks(_marks_from[0], _marks_from[1])  # it may have changed again meanwhile
 
 
@@ -749,6 +777,8 @@ static func is_society(index: int) -> bool:
 
 
 func set_overlay(index: int) -> void:
+	if index != overlay:
+		_set_surface("society_map_view", -1)
 	overlay = clampi(index, 0, SOCIETY + SOCIETY_VIEWS.size() - 1)
 	var want_smooth := _sh_smooth_true if overlay == 0 else _sh_smooth_full
 	if _smooth_material.shader != want_smooth:
@@ -759,6 +789,8 @@ func set_overlay(index: int) -> void:
 	_set_surface("overlay", overlay)
 	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
+	if _horizon_material:
+		_horizon_material.set_shader_parameter("day_night", day_night_shown if overlay == 0 else 0.0)
 	_show_horizon()
 	_sync_clouds()
 
@@ -773,7 +805,8 @@ func set_air(on: float) -> void:
 
 func _show_horizon() -> void:
 	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and (_air_on < 0.999 or _horizon_aloft)
+		# Maps have even light and no air pass. Keep the dome behind the land.
+		_horizon_sky.visible = _horizon_alt_ok and (overlay != 0 or _air_on < 0.999 or _horizon_aloft)
 
 
 const HORIZON_SKY_TOP := 0.076   # altitudes in globe radii
@@ -855,6 +888,7 @@ func set_knowledge(texture: Texture2D, first_years: float, now_years: float, ste
 func set_society(texture: Texture2D, view: int) -> void:
 	_set_surface("society_map", texture)
 	_set_surface("society_map_soft", texture)
+	_set_surface("society_map_view", view)
 	for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
 		Palette.apply_society(m, view)
 
@@ -1051,7 +1085,7 @@ func set_sun(direction: Vector3, day_night: float) -> void:
 		_set_surface("day_night", day_night)
 		_cloud_material.set_shader_parameter("day_night", day_night)
 		_atmo_material.set_shader_parameter("day_night", day_night)
-		if _horizon_material != null:
+		if _horizon_material != null and overlay == 0:
 			_horizon_material.set_shader_parameter("day_night", day_night)
 		day_night_shown = day_night
 
@@ -1428,8 +1462,8 @@ func set_cursor(direction: Vector3, angle: float) -> void:
 	_set_surface("cursor_angle", angle)
 
 
-func set_cursor_limited(limited: bool) -> void:
-	_set_surface("cursor_color", Color(1.0, 0.62, 0.2) if limited else Color.WHITE)
+func set_cursor_state(refused: bool, limited: bool) -> void:
+	_set_surface("cursor_color", Color(1.0, 0.26, 0.22) if refused else (Color(1.0, 0.62, 0.2) if limited else Color.WHITE))
 
 
 func set_selected(cell: int) -> void:

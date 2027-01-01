@@ -142,6 +142,26 @@ const Species kTable[kSpecies] = {
     {"shorecrab", "tide scuttler", "tide scuttlers", "armoured scavengers that work every shore between the tides",
      Medium::Sea, Diet::Water, kSmall, Bond::Colony, 0.25, 5000.0, 1.0, 150, 0, -9, 0, 31, 37, 0, 0, kAny, kAny,
      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, false, 0.7f, 0.0f, 0.0f, 0.0f, 0.0f, false, 0, -1, 10, 40},
+    // --- The legendary biomes' own (docs/legendary-biomes.md): the last field says whose. Climate and country are
+    // the biome's, so those columns only say what each could bear. ------------------------------------------------
+    {"paneback", "paneback", "panebacks", "heavy, slow browsers that rasp glass bark with teeth that never stop growing, and lay the silica down in upright plates along the back",
+     Medium::Land, Diet::Browse, kLarge, Bond::Family, 260, 1.3, 0.11, 60, 0, 2, 6, 28, 32, 600, 900, 4000, 5000,
+     0.1, 0.5, 1.0, 0.0, 0.0, 0.4, 0.2, 0.0, false, 0.6f, 0.2f, 0.0f, 0.0f, 0.0f, false, 0, -1, 2, 7, 0},
+    {"needleback", "needleback", "needlebacks", "burrowers that push splinters of glass bark among their quills, and ring like a dropped tray when they run",
+     Medium::Land, Diet::Browse, kSmall, Bond::Colony, 2.1, 70.0, 0.75, 12, 0, 2, 6, 28, 32, 600, 900, 4000, 5000,
+     0.1, 0.5, 1.0, 0.0, 0.0, 0.4, 0.2, 0.0, false, 0.4f, 0.0f, 0.0f, 0.0f, 0.0f, false, 0, -1, 3, 9, 0},
+    {"slantcat", "slantcat", "slantcats", "narrow, pale hunters barred like light through the trunks, that hunt when the sun is low and the forest dazzles",
+     Medium::Land, Diet::Meat, kMedium, Bond::Alone, 34, 0.11, 0.26, 120, 0, 2, 6, 28, 32, 600, 900, 4000, 5000,
+     0.1, 0.5, 1.0, 0.0, 0.0, 0.4, 0.2, 0.0, false, 0.2f, 0.25f, 0.0f, 0.3f, 0.0f, false, 0, -1, 1, 2, 0},
+    {"mirrorstilt", "mirrorstilt", "mirrorstilts", "tall, slate-winged waders that sweep the brine with a scooped bill, and nest on salt that the flood has cut off",
+     Medium::Land, Diet::Water, kFowl, Bond::Flock, 3.4, 34.0, 0.24, 400, 0, -2, 3, 36, 42, 0, 0, 600, 800,
+     0.5, 0.2, 0.0, 1.0, 0.2, 0.2, 1.0, 0.0, false, 0.35f, 0.0f, 0.0f, 0.0f, 0.0f, false, 0, -1, 14, 70, 8},
+    {"saltplough", "saltplough", "saltploughs", "low, plated grazers on wide feet that plough the crust with a horned snout for the living mats beneath",
+     Medium::Land, Diet::Graze, kMedium, Bond::Herd, 82, 2.6, 0.17, 90, 0, -2, 3, 36, 42, 0, 0, 600, 800,
+     0.5, 0.2, 0.0, 1.0, 0.2, 0.2, 1.0, 0.0, false, 0.6f, 0.1f, 0.0f, 0.0f, 0.0f, false, 0, -1, 4, 16, 8},
+    {"panrunner", "panrunner", "panrunners", "great-eared, long-legged hunters of nestlings and strays that never drink, and cross a whole pan in a night",
+     Medium::Land, Diet::Meat, kSmall, Bond::Pair, 7.5, 0.34, 0.45, 260, 0, -2, 3, 36, 42, 0, 0, 600, 800,
+     0.5, 0.2, 0.0, 1.0, 0.2, 0.2, 1.0, 0.0, false, 0.2f, 0.0f, 0.0f, 0.1f, 0.0f, true, 0, -1, 1, 2, 8},
 };
 
 double band(double v, double lo0, double lo1, double hi1, double hi0) {
@@ -170,7 +190,10 @@ int species_of_kind(int living_kind) {
     return -1;
 }
 
-double suits(int s, const Ground &g) {
+namespace {
+
+// Ordinary country, for ordinary animals.
+double suits_plain(int s, const Ground &g) {
     const Species &sp = species(s);
     const double warm = band(g.temp_c, sp.t0, sp.t1, sp.t2, sp.t3);
     if (warm <= 0.0) return 0.0;
@@ -201,6 +224,16 @@ double suits(int s, const Ground &g) {
     where = std::max(where, rough * sp.hills * std::min(1.0, 3.0 * where));
     if (g.kind & (Ground::kRiver | Ground::kLake)) where = std::min(1.0, where * (1.0 + 0.5 * sp.wet) + 0.15 * sp.wet);
     return warm * rain * std::min(1.0, where);
+}
+
+}  // namespace
+
+double suits(int s, const Ground &g) {
+    const int native = species(s).native;
+    const double hold = g.wonder >= 0 ? g.hold / 255.0 : 0.0;
+    if (native >= 0) return native == g.wonder ? band(hold, 0.05, 0.75, 1.0, 2.0) : 0.0;
+    // Nothing from outside has the teeth, the feet or the kidneys for the heart of such a place.
+    return hold > 0.0 ? suits_plain(s, g) * (1.0 - band(hold, 0.15, 0.6, 1.0, 2.0)) : suits_plain(s, g);
 }
 
 }  // namespace societas::wildlife

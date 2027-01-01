@@ -1,6 +1,6 @@
 # Flies the player's journeys through a save and measures every frame of them: how far the eye stands
 # above the land, how clear the line of sight to the place is, and any jump or sudden stop.
-#   Godot --path game --fixed-fps 60 -- --journey-probe=<dir> --save=<path> [--towns=6] [--only=visits,streets,slopes,back,g,ages,cost] [--film]
+#   Godot --path game --fixed-fps 60 -- --journey-probe=<dir> --save=<path> [--towns=6] [--only=grab,camp,visits,streets,slopes,back,g,ages,cost] [--film]
 # Writes <dir>/frames.csv and prints a line for each leg. With --film (a window), also a JPG for every
 # second frame and a still where each leg ends. Reads a copy of the save's bytes and never writes to it.
 extends RefCounted
@@ -33,6 +33,12 @@ func run(main_node: Node, opts: Dictionary) -> int:
 	print("probe: %d places, year %.0f" % [main.groups().size(), float(main.state["era_years"])])
 	for g in towns:
 		print("probe: town %d %s, %d people, ground rises %.0f m a km (as drawn)" % [int(g["id"]), GameShell.name_of(g), int(g["population"]), _grade(g)])
+	if "grab" in only:
+		for lat: float in [0.0, 86.0, -86.0]:
+			for distance: float in [1.5, 0.35]:
+				await _grab(lat, distance)
+	if "camp" in only:
+		await _streets(towns[0], 1)
 	if "visits" in only:
 		await _interrupted(towns[0])
 	if "streets" in only:
@@ -91,11 +97,37 @@ func _interrupted(g: Dictionary) -> void:
 		_same("after an interrupted visit and Back", began, shell.pose())
 
 
-# Down to the streets of a town by the page's own button, from four sides, and the visit repeated.
-func _streets(g: Dictionary) -> void:
+# Matched screen-space input, including a meridian crossing in each hemisphere.
+func _grab(lat: float, distance: float) -> void:
+	var rig: CameraRig = main.rig
+	rig.frame(Vector3.BACK.rotated(Vector3.LEFT, deg_to_rad(lat)), distance, 0.0)
+	var button := InputEventMouseButton.new()
+	button.position = main.get_viewport().get_visible_rect().size * 0.5
+	button.button_index = MOUSE_BUTTON_RIGHT
+	button.pressed = true
+	main.get_viewport().push_input(button, true)
+	var motion := InputEventMouseMotion.new()
+	motion.position = button.position
+	for i in 60:
+		motion.relative = Vector2(0, -6 if lat < 0 else 6) if i < 30 else Vector2(5, 0)
+		motion.position += motion.relative
+		main.get_viewport().push_input(motion, true)
+		await main.get_tree().process_frame
+		_frame += 1
+		if film and _frame % VIEW_EVERY == 0:
+			await RenderingServer.frame_post_draw
+			main.get_viewport().get_texture().get_image().save_jpg(out.path_join("f%05d.jpg" % (_frame / VIEW_EVERY)), 0.85)
+	button.pressed = false
+	button.position = motion.position
+	main.get_viewport().push_input(button, true)
+	print("probe: grab ", lat, " at ", distance, " ends ", rig.target, " up ", rig.camera.global_basis.y)
+
+
+# Visit a town and take both steps down from its page, repeating from each side.
+func _streets(g: Dictionary, turns := 4) -> void:
 	var shell: GameShell = main.ui.shell
 	var at: Vector3 = main.society_view.village_site(g).normalized()
-	for turn in 4:
+	for turn in turns:
 		main.rig.frame(at, 0.02, turn * PI * 0.5)
 		shell.open("generations", {}, "new")
 		shell.open_place(int(g["id"]), true)
@@ -103,6 +135,11 @@ func _streets(g: Dictionary) -> void:
 		for step in 2:
 			main.travel.closer_to_town(g)
 			await _leg("%s from %d: closer %d" % [GameShell.name_of(g), turn * 90, step + 1], _arrived, 8.0)
+		var site := shell.site_of(g)
+		var pixel := main.rig.screen_point(site) as Vector2
+		var hit: Dictionary = main.society_view.hover_info(pixel)
+		print("probe: group %d shelter %s, aim error %.1f m, pixel %s, picked %d" % [g.id,
+			main.society_view.places.shelter_drawn(g.id), main.rig.target.angle_to(site) * _m(), pixel, hit.get("group", -1)])
 		await _leg("%s from %d: standing" % [GameShell.name_of(g), turn * 90], Callable(), 1.0)
 
 
@@ -147,8 +184,6 @@ func _back(a: Dictionary, b: Dictionary) -> void:
 	shell.back()
 	await _leg("back, for a moment", Callable(), 0.2)
 	main.rig.drag(Vector2(2, 0))
-	main.rig.end_drag()
-	main.rig._velocity = Vector2.ZERO
 	var h: float = main.rig.heading
 	var t: float = main.rig.tilt_bias
 	await _leg("taken in hand", Callable(), 1.0)

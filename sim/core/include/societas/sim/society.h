@@ -1,5 +1,6 @@
 #pragma once
 #include "societas/sim/challenges.h"
+#include "societas/sim/counting.h"
 #include <array>
 #include <cstdint>
 #include <future>
@@ -16,6 +17,7 @@
 #include "societas/sim/eon.h"
 #include "societas/sim/land_tools.h"
 #include "societas/sim/legends.h"
+#include "societas/sim/wonders.h"
 #include "societas/climate/storms.h"
 #include "societas/sim/living.h"
 #include "societas/sim/ledger.h"
@@ -380,6 +382,19 @@ public:
     // The same world as build() with these salt cells.
     void set_salt(const std::vector<int32_t> &salt_cells);
     bool ready() const { return grid_ != nullptr; }
+    // Harvest receipts and labour assignments in the four seasons of the runner's year.
+    struct FoodLedger {
+        double grain = 0, wild = 0, fish = 0, herd = 0, fields = 0, other = 0;
+    } receipts;
+    bool measure_food = false;
+    mobility::Ledger mobility;  // research only (sim/mobility.h)
+    // Research only (people::ResearchRules): false, and nothing changes, for values outside the studied range.
+    bool set_research_rules(const people::ResearchRules &rules) {
+        if (!rules.valid()) return false;
+        rules_ = rules;
+        return true;
+    }
+    const people::ResearchRules &research_rules() const { return rules_; }
     // Unique to each build, across every simulation in the process: views
     // derived from this world key on it, so a rebuilt or different world is
     // never mistaken for the one they were made from.
@@ -389,6 +404,15 @@ public:
     const std::vector<int32_t> &added_roads() const { return added_roads_; }
     const HexGrid &grid() const { return *grid_; }
     const Drainage &drainage() const { return drainage_; }
+    // The year's prevailing wind over each cell of a coarser grid (m/s); without it, a middling breeze everywhere.
+    void set_winds(std::shared_ptr<const HexGrid> coarse, std::vector<float> speed) {
+        wind_grid_ = std::move(coarse);
+        wind_speed_ = std::move(speed);
+    }
+    double wind_ms(int c) const {
+        if (!wind_grid_ || wind_speed_.empty()) return 4.0;
+        return wind_speed_[static_cast<size_t>(wind_grid_->cell_at(grid_->center(c)))];
+    }
     const std::vector<float> &elevation() const { return elevation_; }
     // Capabilities You Can See: a cell's height above the sea, and its
     // steepest drop or rise to a neighbour in metres a kilometre.
@@ -416,7 +440,7 @@ public:
     // Hold one immutable ore map for the parallel pass, between edits.
     // Only the river cover varies with this season's flow.
     auto outcrop_reader() {
-        return [this, map = ore_rule_ == 1 ? ore_map() : nullptr](int cell, double flow) {
+        return [this, map = ore_rule_ >= 1 ? ore_map() : nullptr](int cell, double flow) {
             return read_outcrop(cell, flow, map.get());
         };
     }
@@ -593,6 +617,14 @@ public:
     void set_shunned(const std::vector<std::pair<int32_t, float>> &factors);
     const std::vector<std::pair<int32_t, float>> &shunned() const { return shun_list_; }
     const legends::Habitats &habitats();
+    // Legendary biomes: what each cell offers each kind (worked out once for this ground).
+    const wonders::Lands &wonder_lands();
+    // And the ground each region holds now, for whatever reads the land: set when it is made, loaded or changes.
+    void set_wonders(const wonders::State &st);
+    uint64_t wonder_serial() const { return wonder_serial_; }  // changes with it
+    int wonder_kind(int cell) const { return wonder_of_.empty() ? -1 : wonder_of_[static_cast<size_t>(cell)] - 1; }  // -1: none
+    double wonder_hold(int cell) const { return wonder_of_.empty() ? 0.0 : wonder_hold_[static_cast<size_t>(cell)] / 255.0; }
+    double wonder_near(int cell, int kind) const;  // the most of a kind on the cell or beside it, 0 to 1
     // Sandbox and Chronicles: the resource editor's changes to natural sources
     // (sim/modes.h), by cell, sorted. The yields start again; the drainage stays.
     void set_sources(std::vector<std::pair<int32_t, SourceEdit>> sources);
@@ -604,6 +636,9 @@ public:
                                                              const std::vector<int32_t> &cells);
 
 private:
+    people::ResearchRules rules_;  // the game's own, unless a research run says otherwise
+    std::shared_ptr<const HexGrid> wind_grid_;
+    std::vector<float> wind_speed_;
     std::vector<std::pair<int32_t, SourceEdit>> sources_;
     std::vector<std::pair<int32_t, double>> springs_;
     std::vector<float> pass_;                          // per cell, empty: none
@@ -643,6 +678,9 @@ private:
     // came: 0, and `cv` untouched.
     double storm_departure(const storms::Spot &at, int64_t index, double normal_season_mm, double &cv);
     std::shared_ptr<const legends::Habitats> habitats_;
+    std::shared_ptr<const wonders::Lands> wonder_lands_;
+    std::vector<uint8_t> wonder_of_, wonder_hold_;     // per cell, empty: none
+    uint64_t wonder_serial_ = 0, wonder_state_ = 0;    // (the wonders::State it was last given)
     double sail_days(int c) const;                     // a sea or great lake cell under sail
     mutable std::vector<double> landmass_km2_;
     mutable std::vector<float> forest_cover_;
@@ -661,7 +699,9 @@ private:
         return crossing_days_.get(static_cast<size_t>(cell), [&] { return crossing_days(cell, crossing_kind(cell, services_)); });
     }
     std::map<int, double> overburden_;
-    int ore_rule_ = 1;  // 0: legacy 155 km cube hash, 1: geological provinces
+    int ore_rule_ = 2;  // 0: legacy 155 km cube hash, 1: geological provinces, 2: and beds deep enough for districts
+    // Phase 8: what ore_rule 2 holds, against rule 1 (sized for villages of hundreds, emptied in years by districts).
+    static constexpr double kDeepBeds = 40.0, kDeepBog = 10.0;
     struct OreCell {
         int8_t good = -1;
         int8_t sign_kind = -1;
@@ -844,6 +884,28 @@ struct WeatherTrace {
 // When the food a cast changes is first counted, in era years: food is counted as a season ends, and a
 // farmer's only in the growing seasons. -1 when no one lives under it or downwind, or its events are over.
 double first_food_count(const Society &s, const HexGrid &grid, double planet_radius_km, int32_t record);
+
+// How a community's current mouths compare with its ordinary production and
+// trade when weather-added food (WeatherTrace / credit_events) stops. Derived
+// from saved state; never adds a dependency meter or cast penalty.
+struct FoodExposure {
+    double ordinary_food = 0.0;            // annual production in normal weather without player weather (person-years)
+    double trade_food = 0.0;               // smoothed annual food arriving by trade and transit (person-years)
+    double ordinary_total = 0.0;           // ordinary_food + trade_food
+    double weather_local_months = 0.0;     // recent signed local weather-added food (person-months)
+    double weather_downwind_months = 0.0;  // recent signed downwind weather impact (person-months)
+    double stores_years = 0.0;             // current reserves per person (years)
+    double ordinary_gap = 0.0;             // max(0, population - ordinary_total)
+    double cushion_years = 0.0;            // ordinary years reserves cushion before falling to 9 months/person
+    double rain_ends_years = -1.0;         // when active wet player weather touching this group ends (-1 if none)
+    int32_t downwind_harmed = -1;          // downwind neighbor with largest recent weather loss (-1 if none)
+    double downwind_loss_months = 0.0;     // signed person-months lost by that neighbor (< 0 when harmed)
+    bool rain_supported = false;           // recent weather added meaningful food here
+    bool exposed = false;                  // rain_supported && ordinary_total < population
+};
+double ordinary_food(SocietyWorld &world, const Group &g);
+FoodExposure food_exposure(const Society &s, const Group &g, double ordinary_food, double now_years);
+FoodExposure food_exposure(const Society &s, SocietyWorld &world, const Group &g, double now_years);
 
 // One flame, one generation. A branch keeps its founding site, even
 // when it leaves or vanishes. Group IDs increase in order of founding.
@@ -1093,7 +1155,7 @@ struct Society {
         uint8_t stage = 0;  // 0: fresh, 1: deepening shafts told, 2: exhausted told
     };
     std::vector<OreDrawn> ore_drawn;
-    uint8_t ore_rule = 1;   // 0: legacy 155 km cube hash (pre-v60 saves), 1: geological provinces
+    uint8_t ore_rule = 2;   // 0: legacy 155 km cube hash (pre-v60 saves), 1: geological provinces, 2: deeper beds (v70)
     std::vector<Group> groups;
     int32_t next_group = 0;
     double known_km = eon::kHomelandRadiusKm;  // the known disc round the homeland (to people::kMaxKnownKm)
@@ -1153,6 +1215,10 @@ struct Society {
     double route_years = -1.0;      // when the routes were last worked out
     std::vector<Myth> myths;
     legends::State legends;  // Legendary beasts (save version 62)
+    wonders::State wonders;  // Legendary biomes (save version 67)
+    counting::Accounts accounts;  // technology web Phase 6: who owes whom (save version 68)
+    civic::State civics;          // Phase 7: sicknesses and their courses (save version 69)
+    industry::State industry;     // Phase 8: lines laid and what has been told (save version 70)
     storm_lore::State stormlore;  // Great storms (save version 65): what they did, and what people know of them
     void save_storms(ByteWriter &w) const { stormlore.save(w); }
     int32_t next_myth = 0;
@@ -1194,20 +1260,20 @@ struct Society {
     static constexpr size_t kMaxAnnals = 32768;
     // Derived, not saved: per cell, the capabilities logged there (bit per
     // practice) and whether a road crosses it; rebuilt when the sizes differ.
-    std::vector<uint32_t> first_use_bits;
+    std::vector<culture::Known> first_use_bits;
     std::vector<uint8_t> road_at;
     size_t first_use_bits_count = 0, road_at_count = 0;
     // Derived, not saved: per region / people, which practices already have an arrival or refusal annal.
-    std::vector<uint32_t> annal_region_bits;
-    std::vector<uint32_t> annal_refused_bits;
-    std::vector<uint32_t> annal_people_bits;
+    std::vector<culture::Known> annal_region_bits;
+    std::vector<culture::Known> annal_refused_bits;
+    std::vector<culture::Known> annal_people_bits;
     size_t annals_indexed = 0;
     void save_capabilities(ByteWriter &w) const;
     bool load_capabilities(ByteReader &r, int cells);
     void save_annals(ByteWriter &w) const;
     bool load_annals(ByteReader &r, int cells);
     void save_phase4(ByteWriter &w) const;
-    bool load_phase4(ByteReader &r, int cells);
+    bool load_phase4(ByteReader &r, int cells, uint32_t version);
     int32_t next_route = 0;
     double storm_until = -1.0;
     double links_years = -1.0;      // when the network was last worked out (-1: never)

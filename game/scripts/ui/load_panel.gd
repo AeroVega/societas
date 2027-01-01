@@ -26,9 +26,8 @@ func _ready() -> void:
 	add_child(box)
 	box.add_child(UiTheme.heading(_title, ShellTheme.TITLE))
 	box.add_child(GildedOrnament.divider("arc"))
-	var scroll := ScrollContainer.new()
+	var scroll := ShellTheme.scroller()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL

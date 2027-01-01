@@ -462,7 +462,7 @@ Heard hear_downstream(bool blocked) {
     Heard out;
     for (int year = 0; year < 60 && !out.knows; ++year) {
         Group &giver = v.group(upstream);
-        giver.culture.known |= 1u << culture::kGranaries;
+        giver.culture.known.set(culture::kGranaries);
         giver.culture.heard[culture::kGranaries] = 1.0f;
         giver.culture.use[culture::kGranaries] = 1.0f;
         giver.culture.from[culture::kGranaries] = 0;

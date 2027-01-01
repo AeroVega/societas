@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "societas/util/noise.h"
+#include "societas/util/thread_scratch.h"
 
 namespace societas {
 
@@ -17,8 +18,14 @@ BrushFootprint brush_footprint(const HexGrid &grid, double planet_radius_km, con
     const double max_angle = radius_km / planet_radius_km;
     const int start = grid.cell_at(center);
     const int n = grid.cell_count();
-    thread_local std::vector<uint32_t> stamp;
-    thread_local uint32_t gen = 0;
+    struct StampScratch {
+        std::vector<uint32_t> stamp;
+        uint32_t gen = 0;
+    };
+    static const ThreadScratch<StampScratch> stamp_scratch;
+    StampScratch &st = stamp_scratch.get();
+    std::vector<uint32_t> &stamp = st.stamp;
+    uint32_t &gen = st.gen;
     if (static_cast<int>(stamp.size()) < n) stamp.assign(static_cast<size_t>(n), 0u);
     if (++gen == 0) {
         std::fill(stamp.begin(), stamp.end(), 0u);

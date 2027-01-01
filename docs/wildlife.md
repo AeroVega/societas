@@ -7,12 +7,12 @@ The planet's ordinary animals are part of the simulation. They are there before 
 | Part | Path | What it holds |
 | --- | --- | --- |
 | Numbers | `sim/core/*/sim/wildlife.h`, `wildlife.cpp` | How many of each species live in each district, and how that changes in a year |
-| Species | `sim/core/src/sim/wildlife_species.cpp` | The table of 36 species: size, food, climate, country, growth, dealings with people |
+| Species | `sim/core/src/sim/wildlife_species.cpp` | The table of 42 species: size, food, climate, country, growth, dealings with people |
 | People and animals | `sim/core/src/sim/wildlife_people.cpp` | Hunting, clearing, pests, names, domestic lines, stories |
 | Animals near the camera | `sim/bindings/sim_wildlife.cpp` | Which herds stand where, how they walk, feed, flee, fly and swim, and what the renderer draws |
 | View | `game/scripts/wildlife/`, `game/assets/shaders/wildlife/animal.gdshader` | Loading models, one multimesh for each model and level of detail |
 | Pages | `game/scripts/ui/shell/animal_page.gd`, and sections of the place, people, land and world pages | What the player can read, and "Go and see them" |
-| Models | `game/assets/art/src/wildlife.py`, `wildlife_heads.py`, `wildlife_sculpt.py`, `game/assets/art/wildlife/*.res` | The Blender source (the species, the heads of the four-legged ones, and the tools they are sculpted with) and the 45 built models, 36 wild and 9 kept, with their baked movement |
+| Models | `game/assets/art/src/wildlife.py`, `wildlife_heads.py`, `wildlife_sculpt.py`, `game/assets/art/wildlife/*.res` | The Blender source (the species, the heads of the four-legged ones, and the tools they are sculpted with) and the 51 built models, 42 wild and 9 kept, with their baked movement |
 
 **One rule holds it together: the numbers decide, and the view only shows them.** `step_wildlife` reads the published snapshot and never writes to it. Nothing about the camera, the zoom or the frame rate can change a population.
 
@@ -47,6 +47,8 @@ Everything here happens once a year, at the harvest (`yearly_wildlife`).
 - **Lines.** Each `Lineage` has a people, a place, a year, a parent line and a name. Lines travel with settlers, neighbours and trade. A line another people takes over becomes their own, with its parent recorded. The wild population is counted apart.
 
 **For the technology web:** `wildlife::services(state, group)` answers what a place's animals can do for it: `kPull`, `kCarry`, `kRide`, `kMilk`, `kWool`, `kGuard`, `kHunt` and so on. No technology is implied by it.
+
+**Animals of the legendary biomes.** A species with `native` set lives only where that [legendary biome](legendary-biomes.md) holds the ground, needs no birthplace of its own, and is gone when the biome is. Ordinary species reach its edges and not its heart (`suits`). `Table::wonders` rebuilds the table when the biomes' ground changes. A place's masks have 64 bits, so 64 species is the most there can be.
 
 **For the legendary beasts:** `wildlife::game_kg_km2` and `fish_kg_km2` say how much prey a district has. The ordinary animals neither spawn nor draw any beast.
 

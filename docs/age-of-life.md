@@ -1,6 +1,6 @@
 # The age of life
 
-Between the world the player made and its first people lies a journey through that world's natural history. It is flown over the planet itself, stops at the ages that changed it, and lets the player watch or take a hand at each stop. This document says how it works. How it was tested, and films of it, are in the sprint reports: [the first](sprints/age-of-life.md), and [the second pass](sprints/age-of-life-second-pass.md), which made the close views scenes of their own.
+Between the world the player made and its first people lies a journey through that world's natural history. It is one continuous film, flown over the planet itself, that dwells on the ages that changed it. This document says how it works. How it was tested, and films of it, are in the sprint reports: [the first](sprints/age-of-life.md), and [the second pass](sprints/age-of-life-second-pass.md), which made the close views scenes of their own.
 
 ## The chapters
 
@@ -54,59 +54,29 @@ Within a scene, its light, sky, water, ground, plants and far horizon are worked
 
 The creatures are an artist's picture of a chapter that did happen, at the place it happened. They are not a census. The simulation keeps no species from this time except the wild lineages the first people can later tame. Life ashore begins in the sea, some 95 million years earlier, with colonies, sea-floor animals and large swimmers. That is how every world gets from single cells to a walking animal, and the simulation dates only the landing.
 
-## Two ways on
+## One film
 
-Time stops at each chapter from first life on.
+The journey runs from the world as it was made to the first people without asking for anything. At the end of each chapter from the first life on, the picture is held while the chapter's explanation is read; then the words step aside, the land is looked at for five seconds (`LifeJourney.LOOK_S`), and the film goes on. A new chapter reached is still kept as the autosave.
 
-- **Observe and continue** goes on to the next.
-- **Shape this age** brings out the worldbuilding tools on the planet as it stands then. The view, the clock and the edits last as long as the player likes. A band at the top of the screen says what the changes would do to what lies ahead. **Undo** takes back one step, **As it was** takes back everything changed at this chapter, and **Let time go on** takes the journey up again.
+The words are a chapter's age, name and place, which come when the camera has arrived, and one line under them in a fixed place. While the camera flies, the line says what is being looked at, in the close views too. At the chapter's end it says why the age was what it was. A line is left up for as long as it takes to read (1.2 s and a third of a second a word, at least 3 s), in real seconds, so three times the speed does not hurry it: a line that comes due while another is still being read waits, and only the latest waits. A pause holds everything.
 
-What has been lived through stays lived through. An edit changes the land and the climate, and the simulation plans the chapters still to come again from there. The player changes conditions, not outcomes: there is no tool that places life.
-
-The plan is made again the way the first one was, with the land as the only difference, and what was to come holds unless the land now says otherwise: a place stays the one while it is worth nine tenths of the best, and a hardship comes or goes only when it is well past its bounds (`ages::kKeepsPlace`, `kKeepsHardship`, `kKeepsYears`). A hill raised half a world away therefore moves nobody, and what the band says is the player's own doing.
-
-A region made warmer, cooler, wetter or drier holds through the age after the one it was laid at, and that age alone is planned under it (`Simulation::under_influence`). Laid over the land just before a drought, warmth can keep it from coming; laid two ages early, it has faded by then.
-
-Shaping costs nothing. Mana and Acumen belong to Part Two and do not exist yet.
-
-### What each age allows
-
-The rules are in one place, `ages::tool_rule`. The core refuses a locked tool, and the interface shows the same words when the player points at one.
-
-| Tool | First life, oxygen | Ashore, takes root, a hard age | What the player is told |
-| --- | --- | --- | --- |
-| Raise, lower, smooth and carve ground; ranges, rivers, straits, basins | Yes | Yes | Once life is ashore: ground that sinks under the sea takes the life on it |
-| Ore, stone, salt, soil and wild kinds | Yes | Yes | |
-| Colour of the ground | Yes | Yes | |
-| Warmer, cooler, wetter or drier regions | Yes | Yes | It holds through the next age, and fades before the first people come |
-| A volcano | Yes | Yes | It will be fully grown when time moves on |
-| An impact | Up to a regional strike | Only a small one | A larger one would end the life that is there |
-| A volcanic age | Yes | No | Three million years of lava would smother what lives on the land |
-| The amount of water | No | No | Set when the age of life began. Basins, straits and rivers can still move where it lies |
-| The air | No | No | It is life's to make now |
-| Plates | No | No | Set when the age of life began |
-| A moon | No | No | The blow that makes one would end the life that is here |
-| Size, star, orbit, day and tilt | No | No | Set when the age of life began |
-| Letting time pass (weather, drift) | No | No | Time moves by whole chapters here |
-
-**When a change leaves no way on.** If the people's land is drowned or no ground is left that could feed them, the band says so and time will not go on. The player changes the land again or puts it back. If the chosen homeland no longer works but another place does, the journey goes on and says that it had to move.
-
-**What nature leaves open.** Before the first camps are named, up to three questions can come up: a herd that could cross in a glaciation, how far the nearest herd ranges, and one more wild lineage that could live on near the camps. Each is asked once, and left alone, nature decides.
+Until December 2026 each chapter stopped and offered the worldbuilding tools. The player now shapes the planet before the age of life only. The simulation still holds the rules for shaping an age (`ages::tool_rule`, `RestoreAge`), so a world saved with changes in it plays on with them; if such a change leaves no way on, the age is put back as it was and the film says so. At the end of the first people chapter, the journey goes straight to naming them and choosing a mode; any pending pre-play offers (glaciation, herd passage, refuge) are left to nature.
 
 ## Getting through it
 
 | | |
 | --- | --- |
-| `Space` | Pauses a flight. At a rest, goes on |
+| `Space` | Pauses, and goes on |
 | `+` and `−` | Three times as fast, and back |
-| `Esc` | Skips to the end of the passage. At a rest, opens the menu |
-| **Straight to the first people** | Lives through every chapter that is left without a stop, in about ten seconds |
-| **See it again**, or a click on the thread of chapters | Flies a completed chapter again. It asks the simulation for nothing |
+| `Esc` | Skips to the first people. While paused, opens the menu (also the **Menu** button) |
+| **Next chapter** | Jumps to where the next chapter comes to rest; from there, goes on |
+| **Skip to first people** | Lives through every chapter that is left without a stop |
+| A click on the thread of chapters, while a chapter is held | Flies a completed chapter again. It asks the simulation for nothing |
 | **See the ages again** | The same, from the page where the people are named |
 
-The keys are the ones bound to pause, faster, slower and cancel in **Options > Controls**. With **Reduce motion** the flights are replaced by short fades from rest to rest, and the close views hold still. A close view that is over before its chapter comes to rest (oxygen, the first people) is shown first, for seven seconds.
+The keys are the ones bound to pause, faster, slower and cancel in **Options > Controls**. With **Reduce motion** the flights are replaced by short fades from chapter to chapter, and the close views hold still. A close view that is over before its chapter comes to rest (oxygen, the first people) is shown first, for at least seven seconds.
 
-A new chapter reached is kept as the autosave. A save made at a rest or among the tools opens there again, with the changes and the way back. **Before the age of life** is kept as before.
+A new chapter reached is kept as the autosave. A save made during the film opens at the last chapter reached and goes on from there. **Before the age of life** is kept as before.
 
 Skipped, sped up, watched, paused, saved or loaded: a journey nobody edits ends in the same world, byte for byte (`sim/tests/sim/ages_test.cpp`).
 
@@ -118,7 +88,7 @@ Skipped, sped up, watched, paused, saved or loaded: a journey nobody edits ends 
 
 | File | What it does |
 | --- | --- |
-| `life_journey.gd` | The director: which chapter, which of its modes (waiting, circling, coming down, at rest, shaping, asking), the player's requests. It reads `state.journey` and `state.eon.chapters` and never runs ahead of them |
+| `life_journey.gd` | The director: which chapter, which of its modes (waiting, circling, coming down, at rest), the player's requests. It reads `state.journey` and `state.eon.chapters` and never runs ahead of them |
 | `life_passages.gd` | Where the camera goes at each kind of chapter, how fast the years pass on the way, and the light |
 | `life_flight.gd` | A flight as a smooth course over the drawn land, laid out before it is flown: speed, heading (one smooth curve; the forest keeps its own, `keep_from`), lean, and clearance of the ground ahead |
 | `life_stage.gd` | Shows the close views: prepares the next one beside the game, sweeps it in and out, and says when the planet need not be drawn |
@@ -127,7 +97,7 @@ Skipped, sped up, watched, paused, saved or loaded: a journey nobody edits ends 
 | `life_scene.gd` | What every scene is built with: shots with their own set, light and camera, and the ground, water, plants, animals and rocks |
 | `life_scenes/` | The scenes. `life_makers.gd` holds the seven camps of the first people, `life_landfall.gd` the way from the sea to the shore |
 | `life_grazer.gd`, `life_people.gd` | The grazers and the first people: skeletons posed every frame (`life_bones.gd`), with no animation files. A grazer's feet stay where they are set down |
-| `life_hud.gd` | The words, the thread of chapters, the two ways on, the band over the tools |
+| `life_hud.gd` | The words and how long they stay, and the thread of chapters |
 
 *Fast camera, fast time; slow camera, intimate time.* Round the planet hundreds of millions of years go by, low over the land a few, and at the place itself none.
 
@@ -180,12 +150,12 @@ The ages came with save version 54, and versions 51 to 53 still load. A world sa
 ## Checking it
 
 - `sim/tests/sim/ages_test.cpp`: the chapters of many kinds of world, watched against skipped, edits, undo and restore, saves at every point, refusals, tools
-- `game/tests/flow_test.gd`: the journey played through the interface, with a save and a load among the tools, a look back, reduced motion, the way straight on, and every flight's height over the land; each cut to a close view and back, a skip, a load and a new window size in the middle of one, and every scene built in every make-up
+- `game/tests/flow_test.gd`: the journey played through the interface, with a pause, the film going on by itself, a save and a load, a look back, reduced motion, the way straight on, and every flight's height over the land; each cut to a close view and back, a skip, a load and a new window size in the middle of one, and every scene built in every make-up
 - `game/tests/audio_test.gd`: the pieces and sounds
 - `planet_tour.gd` plays it by script. This films the whole of it from a save:
 
 ```json
 [{"load": "world.societas"}, {"pause": true}, {"settle": true}, {"life": "begin"},
- {"life": "rest", "chapter": 1}, {"shot": "first_life"}, {"life": "shape"}, {"life": "go"},
+ {"life": "rest", "chapter": 1}, {"shot": "first_life"},
  {"life": "people", "shots": true}]
 ```

@@ -55,7 +55,7 @@ static func build() -> Theme:
 	t.set_color("font_hover_color", "CheckBox", GOLD_BRIGHT)
 	t.set_color("font_pressed_color", "CheckBox", TEXT)
 	t.set_color("font_hover_pressed_color", "CheckBox", GOLD_BRIGHT)
-	t.set_color("font_disabled_color", "CheckBox", Color(MUTED, 0.45))
+	t.set_color("font_disabled_color", "CheckBox", Color(MUTED, 0.62))
 
 	# Buttons: warm obsidian with antique gold hairline; burnished gold marks hover, focus and "on".
 	var normal := _box(Color(0.95, 0.78, 0.44, 0.055), Color(ACCENT, 0.28), 4, 6)
@@ -83,7 +83,7 @@ static func build() -> Theme:
 		t.set_color("font_hover_color", c, GOLD_BRIGHT)
 		t.set_color("font_pressed_color", c, GOLD_BRIGHT)
 		t.set_color("font_hover_pressed_color", c, GOLD_BRIGHT)
-		t.set_color("font_disabled_color", c, Color(MUTED, 0.42))
+		t.set_color("font_disabled_color", c, Color(MUTED, 0.62))
 
 	var field := _box(Color(0.028, 0.022, 0.017, 0.76), Color(ACCENT, 0.28), 4, 6)
 	t.set_stylebox("normal", "LineEdit", field)
@@ -97,7 +97,7 @@ static func build() -> Theme:
 	t.set_stylebox("hover", "PopupMenu", _box(Color(ACCENT, 0.18), Color(GOLD_BRIGHT, 0.52), 3, 4))
 	t.set_color("font_color", "PopupMenu", TEXT)
 	t.set_color("font_hover_color", "PopupMenu", GOLD_BRIGHT)
-	t.set_color("font_disabled_color", "PopupMenu", Color(MUTED, 0.45))
+	t.set_color("font_disabled_color", "PopupMenu", Color(MUTED, 0.62))
 
 	t.set_stylebox("panel", "TooltipPanel", _elevated_box(Color(0.068, 0.055, 0.044, 0.98), Color(ACCENT, 0.42), 4, 7, 6))
 	t.set_color("font_color", "TooltipLabel", TEXT)

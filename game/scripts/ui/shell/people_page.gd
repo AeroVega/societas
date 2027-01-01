@@ -99,6 +99,10 @@ func _neighbour(q: Dictionary, c: Dictionary, me: int) -> Control:
 		goods.append("food to us")
 	var days := maxi(1, roundi(float(c["cost"])))
 	var words := "%d %s away" % [days, "day" if days == 1 else "days"]
+	if c.get("sea", false):
+		words = "%d %s under sail" % [days, "day" if days == 1 else "days"]
+	if int(c.get("reunions", 0)) > 0:
+		words += "; found again after long apart"
 	if not goods.is_empty():
 		words += "; " + ", ".join(goods)
 	if int(c.get("threat", 0)) > 0:
@@ -128,12 +132,18 @@ func _ways() -> void:
 	if _cu.is_empty():
 		return
 	var box := section("How they do things")
-	var polity := clampi(int(_cu.get("polity", 0)), 0, 2)
+	var polity := clampi(int(_cu.get("polity", 0)), 0, 3)
 	var seat := String(_cu.get("seat_place", ""))
-	box.add_child(para(["Each band decides for itself.", "The elders decide together.", "A chief rules%s." % (" from " + seat if seat != "" else "")][polity]))
+	box.add_child(para(["Each band decides for itself.", "The elders decide together.", "A chief rules%s." % (" from " + seat if seat != "" else ""), "Their councils are bound in a league; no one rules the rest."][polity]))
 	var why := String(_cu.get("polity_why", ""))
 	if why != "":
 		box.add_child(small(("Since year %d: %s" % [Game.part2_year(float(_cu["polity_since"])), why]) if float(_cu.get("polity_since", -1.0)) > 0.0 else sentence(why)))
+	var law := String(_cu.get("law", ""))
+	if law != "" and polity > 0:
+		box.add_child(small("Their law is written down." if law == "written" else "What is owed is fixed by custom, and their keepers remember it."))
+	var rightful := float(_cu.get("legitimacy", 0.6))
+	if polity >= 2 and (rightful < 0.45 or rightful > 0.75):
+		box.add_child(small("Few hold this rule rightful now." if rightful < 0.45 else "Most hold this rule rightful."))
 	for b in _cu.get("beliefs", []):
 		if b["held"]:
 			box.add_child(para("They believe: %s." % String(b["name"]).trim_suffix(".")))

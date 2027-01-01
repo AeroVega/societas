@@ -10,6 +10,7 @@
 #include "societas/util/check.h"
 #include "societas/util/half.h"
 #include "societas/util/parallel.h"
+#include "societas/util/thread_scratch.h"
 
 namespace societas {
 
@@ -1721,7 +1722,8 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
         struct CoarseStaticCell {
             float t_land, t_ocean, precip, annual_precip, ice_ocean, wind_u, wind_v, upslope, swing_land, cloud;
         };
-        thread_local std::vector<CoarseStaticCell> cs;
+        static const ThreadScratch<std::vector<CoarseStaticCell>> cs_scratch;
+        std::vector<CoarseStaticCell> &cs = cs_scratch.get();
         if (static_cast<int>(cs.size()) != nc) cs.resize(nc);
         for (int c = 0; c < nc; ++c) {
             cs[c] = {t_land_[c],  t_ocean_[c], precip_[c],  annual_precip_[c], ice_ocean_[c],
@@ -1800,7 +1802,8 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
         float current_u, current_v, current_wm2, year_u, year_v;
         float year_upslope;
     };
-    thread_local std::vector<CoarseFullCell> cf;
+    static const ThreadScratch<std::vector<CoarseFullCell>> cf_scratch;
+    std::vector<CoarseFullCell> &cf = cf_scratch.get();
     if (static_cast<int>(cf.size()) != nc) cf.resize(nc);
     for (int c = 0; c < nc; ++c) {
         const float yu = year_u[c], yv = year_v[c];

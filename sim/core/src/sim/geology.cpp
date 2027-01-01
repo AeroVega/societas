@@ -151,9 +151,10 @@ void Society::save_phase4(ByteWriter &w) const {
     }
 }
 
-bool Society::load_phase4(ByteReader &r, int cells) {
+bool Society::load_phase4(ByteReader &r, int cells, uint32_t version) {
+    const int kinds = version >= 70 ? kKinds : version >= 67 ? kGlasswood + 1 : kLodestone + 1;  // (67: glasswood; 70: wares)
     uint8_t rule = 0;
-    if (!r.get(rule) || rule > 1) return false;
+    if (!r.get(rule) || rule > 2) return false;
     ore_rule = rule;
     uint32_t dn = 0;
     if (!r.get(dn) || dn > 1000000) return false;
@@ -174,7 +175,7 @@ bool Society::load_phase4(ByteReader &r, int cells) {
                 return false;
         }
         if (mask & 2u) {
-            for (int k = kOldKinds; k < kKinds; ++k) {
+            for (int k = kOldKinds; k < kinds; ++k) {
                 if (!r.get(g.econ.stock[k]) || !std::isfinite(g.econ.stock[k]) ||
                     !r.get(g.econ.grown[k]) || !std::isfinite(g.econ.grown[k]))
                     return false;
@@ -197,7 +198,7 @@ bool Society::load_phase4(ByteReader &r, int cells) {
 }
 
 void SocietyWorld::set_ore_rule(int rule) {
-    const int clamped = std::clamp(rule, 0, 1);
+    const int clamped = std::clamp(rule, 0, 2);
     if (ore_rule_ == clamped) return;
     ore_rule_ = clamped;
     ore_cache_.clear();
@@ -552,7 +553,7 @@ SocietyWorld::Outcrop SocietyWorld::read_outcrop(int c, double river_ratio, cons
         return !salt_cells_.empty() && std::binary_search(salt_cells_.begin(), salt_cells_.end(), i);
     };
 
-    if (ore_rule_ == 1) {
+    if (ore_rule_ >= 1) {
         const size_t index = static_cast<size_t>(c);
         const OreCell oc = (map ? map : ore_map_ptr())->cells[index];
         const auto &y = land(c);
@@ -576,7 +577,8 @@ SocietyWorld::Outcrop SocietyWorld::read_outcrop(int c, double river_ratio, cons
         const double cover = change(c) + static_cast<double>(oc.depth_m) - cut;
         int sign = (oc.sign_kind >= 0 && cover <= 0.0) ? static_cast<int>(oc.sign_kind) : -1;
         if (has_salt_cell(c)) sign = kSalt;
-        return {static_cast<int>(oc.good), sign, cover, static_cast<double>(oc.reserve), oc.root, (oc.flags & 1u) != 0u};
+        const double deep = ore_rule_ >= 2 ? (oc.flags & 1u ? kDeepBog : kDeepBeds) : 1.0;  // Phase 8: beds sized for districts
+        return {static_cast<int>(oc.good), sign, cover, deep * static_cast<double>(oc.reserve), oc.root, (oc.flags & 1u) != 0u};
     }
 
     auto height = [&](int i) { return elevation_[i] - sea_ - change(i); };
@@ -640,10 +642,11 @@ double ore_yield_factor(const Society &s, const Group &g, const SocietyWorld::Ou
     // Surface ore (0..40%) is easy; deeper shafts (40..100%) need digging/masonry/iron to keep output up.
     if (used < 0.40) return bog_cap;
     const bool shafts = g.culture.uses(culture::kMasonry) || g.culture.uses(culture::kCanals) ||
-                        g.culture.uses(culture::kIronWork) || g.culture.stone != 0;
+                        g.culture.uses(culture::kIronWork) || g.culture.stone.any() || g.civics.pump > 0.0f;
     const double remain = std::clamp((1.0 - used) / 0.60, 0.0, 1.0);
     if (!shafts) return bog_cap * 0.28 * remain;
-    return bog_cap * std::min(1.0, 0.25 + 1.15 * remain);
+    const double dry = std::min(1.0, 0.25 + 1.15 * remain);
+    return bog_cap * (dry + (civic::kPumpDeep * g.civics.pump + industry::kSteamDeep * g.works.steam) * (1.0 - dry));
 }
 
 inline uint64_t pack_ore_key(int32_t cell, int32_t good) {
@@ -691,10 +694,11 @@ static double ore_yield_factor_indexed(Ctx &x, const Group &g, const SocietyWorl
     const double bog_cap = rock.bog ? 0.55 : 1.0;
     if (used < 0.40) return bog_cap;
     const bool shafts = g.culture.uses(culture::kMasonry) || g.culture.uses(culture::kCanals) ||
-                        g.culture.uses(culture::kIronWork) || g.culture.stone != 0;
+                        g.culture.uses(culture::kIronWork) || g.culture.stone.any() || g.civics.pump > 0.0f;
     const double remain = std::clamp((1.0 - used) / 0.60, 0.0, 1.0);
     if (!shafts) return bog_cap * 0.28 * remain;
-    return bog_cap * std::min(1.0, 0.25 + 1.15 * remain);
+    const double dry = std::min(1.0, 0.25 + 1.15 * remain);
+    return bog_cap * (dry + (civic::kPumpDeep * g.civics.pump + industry::kSteamDeep * g.works.steam) * (1.0 - dry));
 }
 
 void draw_ore(Ctx &x, const Group &g, int root_cell, int good, double amount, double reserve) {
@@ -788,7 +792,7 @@ WorkedOre prospect_ore(Ctx &x, Group &g) {
     const auto &grid = world.grid();
     WorkedOre out;
     out.root.fill(-1);
-    const bool stone = g.culture.stone != 0;
+    const bool stone = g.culture.stone.any();
     const bool digging = stone || g.culture.knows(culture::kCanals) || g.culture.knows(culture::kPlough);
     const bool contact = g.econ.buys != 0 || g.econ.food_in > 0 ||
         std::any_of(g.econ.last.out.begin(), g.econ.last.out.end(), [](double n) { return n > 0; });

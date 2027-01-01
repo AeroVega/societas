@@ -1,6 +1,7 @@
 #include "register_types.h"
 #include "sim_core.h"
 #include "societas/util/parallel.h"
+#include "societas/util/thread_scratch.h"
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
@@ -14,6 +15,7 @@ void initialize_sim_module(ModuleInitializationLevel p_level) {
 void uninitialize_sim_module(ModuleInitializationLevel p_level) {
     if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
     societas::shutdown_parallel();
+    societas::shutdown_thread_scratch();
 }
 
 extern "C" {

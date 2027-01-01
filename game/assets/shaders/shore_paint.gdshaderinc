@@ -47,11 +47,22 @@ void paint_sea(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec3
 
 	// The water takes the red out of the light first, then gives back its own colour.
 	vec3 clear = mix(vec3(0.42, 0.105, 0.085), vec3(0.36, 0.055, 0.040), tropic) + vec3(0.10, 0.06, 0.07) * cold;
-	vec3 through = exp(-clear * max(depth_m, 0.0) * 1.7);
-	vec3 shelf = mix(vec3(0.010, 0.085, 0.100), vec3(0.010, 0.135, 0.165), tropic);
+	// (from high up a shoal is never only its sand: the light has come in and out through some metres of water)
+	vec3 through = exp(-clear * max(depth_m, 5.0 * smoothstep(25.0, 220.0, px)) * 1.7);
+	vec3 shelf = mix(vec3(0.010, 0.085, 0.100), vec3(0.013, 0.090, 0.108), tropic);
 	shelf = mix(shelf, vec3(0.012, 0.070, 0.088), cold);
 	vec3 open_sea = mix(vec3(0.0045, 0.030, 0.062), vec3(0.0050, 0.042, 0.092), tropic);
-	vec3 body = mix(shelf, open_sea, 1.0 - exp(-max(depth_m - 3.0, 0.0) / 34.0));
+	// From high up shallows are a chart of their own: pale banks, meadows of weed, and the dark channels the tide keeps open.
+	float high = smoothstep(25.0, 220.0, px);
+	float bank = 0.0;
+	if (high > 0.0 && depth_m < 260.0) {
+		vec3 q = up * radius_m * 0.001;
+		q += 5.0 * vec3(soft_noise(q / 19.0 + 2.0).x, soft_noise(q / 19.0 + 12.0).x, soft_noise(q / 19.0 + 22.0).x);
+		bank = 0.9 * soft_value(q / 58.0 + 3.0) + 0.65 * soft_value(q / 21.0 + 8.0) + 0.45 * soft_value(q / 8.0 + 5.0) + 0.3 * soft_value(q / 3.0 + 15.0) * smoothstep(1500.0, 500.0, px);
+	}
+	float seen_m = depth_m * mix(1.0, exp2(-1.5 * bank), high) + 6.0 * high * smoothstep(0.10, -0.45, bank);
+	vec3 body = mix(shelf, open_sea, 1.0 - exp(-max(seen_m - 3.0, 0.0) / 34.0));
+	body = mix(body, mix(vec3(0.012, 0.082, 0.096), vec3(0.050, 0.122, 0.112), smoothstep(-0.40, 0.55, bank)), 0.62 * high * exp(-seen_m / 30.0));
 	body = mix(body, body * vec3(1.2, 1.05, 0.36) + vec3(0.003, 0.020, 0.011), u_early_air);   // (iron_sea)
 	body *= mix(0.82, 1.16, 0.6 * n2k.g + 0.4 * n512.r);
 	vec3 water = bed * through * 0.92 + body * (1.0 - through);
@@ -108,10 +119,10 @@ void paint_sea(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec3
 	float wash = (1.0 - smoothstep(6.0, 34.0, m + 26.0 * (n128.r - 0.5))) * smoothstep(0.38, 0.56, lace) * beach;
 	float surge = 0.5 + 0.5 * sin(t * 0.7 + 12.0 * n128.g);
 	float rocks = cliffy * (1.0 - smoothstep(0.8, 4.8 + 2.0 * surge, depth_m + 4.0 * (n128.b - 0.5))) * smoothstep(0.40, 0.60, lace + 0.10 * surge);
-	foam = max(foam * lines, max(wash * 0.85, rocks) * (1.0 - smoothstep(6.0, 40.0, px)));
-	foam = max(foam, 0.30 * beach * (1.0 - smoothstep(0.02, 0.16, depth_m)) * (1.0 - smoothstep(10.0, 60.0, px)));
+	foam = max(foam * lines, max(wash * 0.85, rocks) * (1.0 - smoothstep(3.0, 16.0, px)));
+	foam = max(foam, 0.30 * beach * (1.0 - smoothstep(0.02, 0.16, depth_m)) * (1.0 - smoothstep(4.0, 20.0, px)));
 	// From higher up only a pale line is left of the surf.
-	foam = max(foam, 0.34 * beach * smoothstep(1.6, 7.0, px) * (1.0 - smoothstep(20.0, 70.0, px)) * (1.0 - smoothstep(30.0, 130.0, m + 70.0 * (n512.r - 0.5))));
+	foam = max(foam, 0.14 * beach * smoothstep(1.6, 7.0, px) * (1.0 - smoothstep(20.0, 70.0, px)) * (1.0 - smoothstep(30.0, 130.0, m + 70.0 * (n512.r - 0.5))));
 	foam *= 1.0 - ice;
 	water = mix(water, vec3(0.56, 0.60, 0.61), clamp(foam, 0.0, 1.0) * 0.85);
 
@@ -121,19 +132,27 @@ void paint_sea(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec3
 	// In the cold the sea freezes: floes under blown snow, grey ice swept bare between them, ridges where
 	// they have been driven together, and a crack along the land where the tide lifts the sheet.
 	float frozen = smoothstep(0.22, 0.60, ice + 0.30 * (n512.b - 0.5));
+	if (px > 6.0 && ice > 0.0) frozen = mix(frozen, pack_ice(up * radius_m * 0.001, clamp(1.3 * ice, 0.0, 1.0), px * 0.001, -30.0).a, smoothstep(6.0, 25.0, px));
 	if (frozen > 0.0) {
+		vec3 ice_nw = up;
 		float drift = smoothstep(0.36, 0.62, 0.45 * n512.r + 0.35 * n128.b + 0.20 * n32.r);
+		drift = mix(drift, 0.86 + 0.5 * (n2k.g - 0.5), smoothstep(6.0, 45.0, px));   // from higher up it is all blown over
 		vec3 bare = mix(vec3(0.045, 0.150, 0.300), vec3(0.095, 0.245, 0.450), n128.g);
 		vec3 sheet = mix(bare, mix(vec3(0.205, 0.340, 0.700), vec3(0.265, 0.415, 0.800), 0.6 * n32.g + 0.4 * n8.b), drift);
 		// Where the slow noises cross their middle runs a line that never ends: ridges by one, cracks by the other.
-		float ridge = (1.0 - smoothstep(0.004, 0.018 + 0.0010 * px, abs(n512.g - 0.5 + 0.05 * (n32.b - 0.5)))) * smoothstep(0.42, 0.56, n128.r);
+		float ridge = (1.0 - smoothstep(0.004, 0.018 + 0.0010 * px, abs(n512.g - 0.5 + 0.05 * (n32.b - 0.5)))) * smoothstep(0.42, 0.56, n128.r) * (1.0 - smoothstep(12.0, 40.0, px));
 		float lead = 1.0 - smoothstep(0.003, 0.010 + 0.0008 * px, abs(0.7 * n2k.b + 0.3 * n512.b - 0.5 + 0.02 * (n128.r - 0.5)));
 		sheet = mix(sheet, vec3(0.330, 0.490, 0.860), 0.75 * ridge);
-		sheet = mix(sheet, vec3(0.012, 0.060, 0.120), 0.80 * lead * (1.0 - 0.5 * smoothstep(0.75, 1.0, ice)));
+		sheet = mix(sheet, vec3(0.012, 0.060, 0.120), 0.80 * lead * (1.0 - smoothstep(12.0, 40.0, px)) * (1.0 - 0.5 * smoothstep(0.75, 1.0, ice)));
 		float hinge = (1.0 - smoothstep(0.10, 0.34, abs(depth_m - 0.55 - 0.7 * (n32.r - 0.5)))) * (1.0 - smoothstep(4.0, 20.0, px));
 		sheet = mix(sheet, vec3(0.040, 0.150, 0.310), 0.60 * hinge);
+		if (px > 6.0) {
+			vec3 q = up * radius_m * 0.001;
+			sheet = mix(sheet, pack_ice(q, 1.0, px * 0.001, -30.0).rgb, smoothstep(6.0, 25.0, px));
+			ice_nw = normalize(up - smoothstep(6.0, 25.0, px) * ice_bump(q, px * 0.001));
+		}
 		water = mix(water, sheet, frozen);
-		wave = normalize(mix(wave, normalize(up + (east * (n32.r - 0.5) + north * (n32.b - 0.5)) * 0.10 * drift), frozen));
+		wave = normalize(mix(wave, normalize(ice_nw + (east * (n32.r - 0.5) + north * (n32.b - 0.5)) * 0.10 * drift), frozen));
 		slick = mix(slick, mix(0.34, 0.78, drift), frozen);
 		shine = mix(shine, 0.16, frozen);
 	}

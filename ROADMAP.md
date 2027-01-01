@@ -9,7 +9,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 - **News and history.** Trends over time beside the ledger's tables, and the Historian as an in-world voice.
 - **Reasons to act.** A calm or stormy sailing season, a land bridge or ford, a harbour silted or deepened, a fertile flood, disease that arises on its own from causes other than herds, and costs that depend on a people's beliefs (Miracles with memory); deeper challenge variety and instruments that sharpen the player's sight.
 - **A genesis worth playing.** Complex life and mass extinctions as chapters of the age of life, once the simulation can show their causes.
-- **More capabilities to see.** Writing and records, mills, aqueducts and harbour works; smoke over kilns and forges; boats that change shape with what a people knows.
+- **More capabilities to see.** Tally sticks, knotted cords, scribes and schools (the rules exist; nothing draws them), aqueducts and harbour works; drains, wells and sickness in the streets; mill wheels and sails that turn or stand still; smoke over kilns and forges; boats that change shape with what a people knows.
 
 ## 2. Give players a reason to return
 
@@ -82,3 +82,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 - Keep the simulation core independent of Godot and covered by native tests.
 - Choose the best design for the evolving game; do not add compatibility work for old builds unless a current need calls for it.
 - Keep open design questions in the design notes and resolve them as the related work approaches.
+
+## Ongoing: measure the game away from the desk
+
+Run reproducible experiments, benchmarks and balancing studies on spare hardware and bring back comparable evidence, never automatic changes to the game. The first loop is described in the [research station](docs/research-station.md).

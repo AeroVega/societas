@@ -189,9 +189,10 @@ TEST_CASE("storms: a save in the middle of a season carries on the same, and an 
     back.run_to(f.pass.years + 2.0);
     CHECK(back.bytes() == c.bytes());
 
-    // Save version 64 ends before the storms' memory.
+    // Save version 64 ends before the storms' memory, and what later versions wrote after it.
     ByteWriter memory;
     c.s.save_storms(memory);
+    c.s.wonders.save(memory);
     const auto all = c.bytes();
     ByteWriter body;
     c.s.save_body(body);
@@ -228,6 +229,27 @@ TEST_CASE("storms: losses fall as knowledge and building grow") {
     CHECK(gale.deaths == 0.0);
     CHECK(gale.stores < 0.02);
     CHECK(gale.crop < 0.03);
+}
+
+TEST_CASE("storms: the strikes that hurt outlast the many that hardly did") {
+    storm_lore::State st;
+    const auto strike = [](double years, float wind) {
+        storm_lore::Strike k;
+        k.years = years;
+        k.wind_ms = wind;
+        return k;
+    };
+    st.keep(strike(9.0, 58.0f));   // long repaired: the first to go, however hard it blew
+    st.keep(strike(10.0, 44.0f));
+    for (int i = 0; i < 200; ++i) st.keep(strike(10.01 + 0.001 * i, 24.0f + 0.01f * static_cast<float>(i)));
+    CHECK(st.recent.size() == storm_lore::kMaxRecent);
+    CHECK(st.recent.front().wind_ms == 44.0f);
+    CHECK(std::is_sorted(st.recent.begin(), st.recent.end(),
+                         [](const storm_lore::Strike &a, const storm_lore::Strike &b) { return a.years < b.years; }));
+    // A year on it makes way, whatever comes.
+    st.keep(strike(11.1, 21.0f));
+    CHECK(st.recent.front().wind_ms != 44.0f);
+    CHECK(st.recent.back().wind_ms == 21.0f);
 }
 
 TEST_CASE("storms: what a people knows and fears fades without them") {

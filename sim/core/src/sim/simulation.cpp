@@ -1812,7 +1812,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt winds and currents";
         return false;
     }
-    const int32_t ore_rule = version >= 60 ? 1 : 0;
+    const int32_t ore_rule = version >= 70 ? 2 : version >= 60 ? 1 : 0;
     Craft made;
     if (version < 53) {
         made.rules = 0;  // its volcanoes stay as they were
@@ -2212,7 +2212,7 @@ void Simulation::emerge() {
     climate_->freeze(species_.emerged_years, drivers(o));
     make_storms();
     society_ = Society{};
-    society_.ore_rule = static_cast<uint8_t>(std::clamp(config_.ore_rule, 0, 1));
+    society_.ore_rule = static_cast<uint8_t>(std::clamp(config_.ore_rule, 0, 2));
     society_.sea_level_m = params_.ocean_level_m;
     // The natural endowment the player gave the planet: the resource editor's own edits, from before anyone was there.
     society_.play.edits = endowment_edits(craft_, *grid_, elevation_, params_.ocean_level_m, params_.radius_km, society_.play.next_edit);
@@ -2252,6 +2252,8 @@ void Simulation::emerge() {
     // clock starts at zero at the homeland's spring, a year of four seasons.
     era_years_ = 0.0;
     begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
+    wonders::arise(society_.wonders, society_world_, eon_, time_years_);  // before the animals, some of which live nowhere else
+    society_world_.set_wonders(society_.wonders);
     populate_wildlife(true);
     {
         // Legendary beasts: what the eons made, out of the final planet (stepping through the ages and
@@ -2357,6 +2359,12 @@ void Simulation::build_society_world() {
                          normal_rain_, species_.origin, with_guides(craft_.guides, elevation_, society_.diversions),
                          revealed_cells(society_));
     society_world_.set_ore_rule(society_.ore_rule);
+    {
+        const std::vector<float> &east = climate_->climatological_wind_east(), &north = climate_->climatological_wind_north();
+        std::vector<float> speed(std::min(east.size(), north.size()));
+        for (size_t i = 0; i < speed.size(); ++i) speed[i] = std::hypot(east[i], north[i]);
+        society_world_.set_winds(HexGrid::get(climate_->coarse().level()), std::move(speed));
+    }
     // Restless Ground: the ground the frozen plates made (built once per planet state).
     if (!ground_ || ground_serial_ != tectonic_serial_ || ground_grid_ != grid_generation_) {
         ground_ = build_ground_map(*tect_field_, *grid_, &craft_);
@@ -2375,6 +2383,7 @@ void Simulation::build_society_world() {
         society_world_.set_roads(roads);
     }
     society_world_.set_storms(storms_);
+    society_world_.set_wonders(society_.wonders);  // Legendary biomes: the ground they hold
     sync_powers(society_, society_world_);  // Powers That Grow: great springs and passes
     living::sync_living(society_, society_world_, era_years_);  // Living Resources: the wild ranges on this world
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
@@ -2553,6 +2562,14 @@ std::vector<int32_t> Simulation::settlement_levels() {
     out.reserve(society_.groups.size());
     for (const Group &g : society_.groups)
         out.push_back(static_cast<int32_t>(settlement_level(g, society_world_.land(g.cell), era_years_)));
+    return out;
+}
+
+std::vector<float> Simulation::ordinary_foods() {
+    std::vector<float> out;
+    out.reserve(society_.groups.size());
+    for (const Group &g : society_.groups)
+        out.push_back(static_cast<float>(ordinary_food(society_world_, g)));
     return out;
 }
 

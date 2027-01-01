@@ -30,6 +30,8 @@ func subtitle() -> String:
 			parts.append("known, not used")
 		"lapsed":
 			parts.append("lapsed")
+		"lost":
+			parts.append("forgotten")
 	var word := String(_w.get("word", ""))
 	if word != "":
 		parts.append("called “%s”" % word)
@@ -97,7 +99,7 @@ func _about() -> void:
 func _why_not() -> void:
 	var st := String(_w.get("status", ""))
 	var why := String(_w.get("why_not", ""))
-	if st == "using" or (why == "" and st != "refused" and st != "lapsed"):
+	if st == "using" or (why == "" and st != "refused" and st != "lapsed" and st != "lost"):
 		return
 	var box := section("Why not here")
 	if why != "":
@@ -230,7 +232,7 @@ func _what_followed() -> void:
 	if not lapses.is_empty():
 		var show_lapses := func(into: Control, items: Array):
 			for lp in items:
-				var kind_s := "Fell out of use" if String(lp["kind"]) == "lapsed" else "Refused for a century"
+				var kind_s: String = {"lapsed": "Fell out of use", "lost": "Forgotten"}.get(String(lp["kind"]), "Refused for a century")
 				into.add_child(small("%s at %s (%s %d): %s" % [
 					kind_s, String(lp["place"]), yw, Game.part2_year(float(lp["years"])), String(lp["why"])]))
 		show_lapses.call(box, lapses.slice(0, 2))

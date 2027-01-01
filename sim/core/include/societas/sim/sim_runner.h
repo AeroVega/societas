@@ -204,6 +204,7 @@ struct Snapshot {
     uint64_t tectonic_serial = 0;
     std::string plate_refusal;
     std::vector<int32_t> settlement_levels;  // sprint 11: each group's SettlementLevel, in the society's group order
+    std::vector<float> ordinary_foods;       // ordinary annual production without player weather, per group
     std::vector<int32_t> settlement_footprints;  // Towns and Cities: (group index, cell) pairs, each footprint cell beyond a place's own
     std::vector<PeopleLook> people_looks;    // each people's look, in the society's order of peoples (empty before the commit)
 
@@ -438,6 +439,7 @@ public:
     FoodAdvice food_advice(int group);
     RouteStory route_story(int a, int b);
     ResourcePlan plan_resource(int kind, int good, bool add, const Vec3 &where, int rings, double amount, int group);
+    SaltReading read_salt(int group);
 
     // Synchronous queries; they wait for the current tick to finish.
     std::vector<uint8_t> save();
@@ -524,6 +526,7 @@ private:
     double cached_looks_era_ = -1.0;
     uint64_t cached_footprints_serial_ = 0;
     std::vector<int32_t> cached_settlement_levels_;
+    std::vector<float> cached_ordinary_foods_;
     std::vector<int32_t> cached_settlement_footprints_;
     std::vector<PeopleLook> cached_people_looks_;
     std::shared_ptr<const HardshipSurvey> hardships_;

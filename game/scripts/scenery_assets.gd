@@ -17,6 +17,8 @@ const FAMILIES := {
 	"tree_spire": "trees", "tree_bladder": "trees", "tree_cushion": "trees", "tree_creeper": "trees", "tree_parasol": "trees",
 	"tree_puffball": "trees", "tree_lantern": "trees", "tree_crystal": "trees", "tree_pipes": "trees", "tree_corkscrew": "trees",
 	"tree_fan": "trees", "tree_hoop": "trees", "oddrock": "rocks",
+	# The legendary biomes (wonders_view.gd): glass trees and what falls from them, and salt.
+	"tree_glasswood": "wonders", "glassfall": "wonders", "saltform": "wonders",
 	"livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
 	"quarters": "buildings", "commons": "buildings", "workshop": "buildings", "town_house": "buildings",
@@ -34,14 +36,23 @@ const FAMILIES := {
 	"river_craft": "rivers",
 	"early": "early",
 	# Knowledge travels: what a people does, believes and how it decides (places_view.gd _culture).
-	"defences": "culture", "works": "culture", "shrines": "culture", "seats": "culture",
+	"defences": "culture", "works": "culture", "civicworks": "culture", "manufacture": "culture", "shrines": "culture", "seats": "culture",
 	# Built From Every Age: structures by purpose across the ages (structure_catalogue.gd, places_view.gd _signatures).
 	"dwellings": "structures", "industry": "structures", "farmsteads": "structures", "civic": "structures",
 	"faith": "structures", "commerce": "structures", "care": "structures", "forts": "structures",
 	"transport": "structures", "culture": "structures",
+	# Homes and barns as a storm leaves them and as they are put right (assets/art/src/building_states.py). After the
+	# whole ones: a model in a state stands on the whole one's footprint (places_view.gd _make).
+	"hut_torn": "damage", "quarters_torn": "damage", "commons_torn": "damage", "town_house_torn": "damage", "homestead_torn": "damage", "dwellings_torn": "damage", "farmyard_torn": "damage",
+	"hut_mending": "damage", "quarters_mending": "damage", "commons_mending": "damage", "town_house_mending": "damage", "homestead_mending": "damage", "dwellings_mending": "damage", "farmyard_mending": "damage",
+	"hut_patched": "damage", "quarters_patched": "damage", "commons_patched": "damage", "town_house_patched": "damage", "homestead_patched": "damage", "dwellings_patched": "damage", "farmyard_patched": "damage",
 }
 
-const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones", "oddrock"]
+# The states a building can be drawn in besides whole: "homestead/ell" torn is "homestead_torn/ell".
+const STATES := ["torn", "mending", "patched"]
+
+const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones", "oddrock", "glassfall", "saltform"]
+const GLASS := ["tree_glasswood", "glassfall", "saltform"]   # drawn by glasswood.gdshader
 const COVER_FAMILIES := ["grass", "reeds", "shrub", "flowers", "cactus", "deadwood"]
 const LANDSCAPE_FAMILIES := ["outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones",
 	"grass", "reeds", "shrub", "flowers", "cactus", "deadwood"]
@@ -154,6 +165,19 @@ static func variants(family: String) -> Array:
 	return out
 
 
+# A building's model in one of STATES, or the whole one where none was made for it.
+static func in_state(key: String, state: String) -> String:
+	var hurt := "%s_%s/%s" % [key.get_slice("/", 0), state, key.get_slice("/", 1)]
+	return hurt if has(hurt + "/LOD0") else key
+
+
+# The whole building's key, whatever state (and LOD) `key` names.
+static func whole(key: String) -> String:
+	var family := key.get_slice("/", 0)
+	var cut := family.rfind("_")
+	return family.left(cut) + key.substr(family.length()) if cut > 0 and family.substr(cut + 1) in STATES else key
+
+
 static func has(key: String) -> bool:
 	load_all()
 	return _meshes.has(key)
@@ -190,12 +214,25 @@ static func material(main: Node, kind: int) -> ShaderMaterial:
 		_palette = SceneryPalette.texture()
 	var m := ShaderMaterial.new()
 	var solid := kind != 0 and kind != 7
-	m.shader = load("res://assets/shaders/scenery_solid.gdshader" if solid else "res://assets/shaders/scenery.gdshader")
+	m.shader = load("res://assets/shaders/street_folk.gdshader" if kind == 8 else (
+		"res://assets/shaders/scenery_solid.gdshader" if solid else "res://assets/shaders/scenery.gdshader"))
 	m.set_shader_parameter("palette", _palette)
 	m.set_shader_parameter("kind", kind)
 	_materials[key] = m
 	_ensure_globe_material(main, key, m)
 	return m
+
+
+# The legendary biomes' growths and stones (glasswood.gdshader), one an instance or a grove of them.
+static func glass_material(main: Node, family: String, grove := false) -> ShaderMaterial:
+	var key := "salt" if family == "saltform" else ("glass grove" if grove else "glass")
+	if not _materials.has(key) or not is_instance_valid(_materials[key]):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://assets/shaders/glasswood_grove.gdshader" if grove else "res://assets/shaders/glasswood.gdshader")
+		m.set_shader_parameter("salt", family == "saltform")
+		_materials[key] = m
+	_ensure_globe_material(main, key, _materials[key])
+	return _materials[key]
 
 
 # The material a plant's family is drawn with: leaf cards, or the plain models' (kind 0 trees, 7 ground cover).

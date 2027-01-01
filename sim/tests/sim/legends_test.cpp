@@ -80,7 +80,7 @@ TEST_CASE("legends: survey of many worlds (diagnostic)" * doctest::skip()) {
         std::printf(" | living");
         for (const auto &p : st.populations) std::printf(" %s:%zu:%.0f", legends::rules(p.kind).id, p.beasts.size(), p.age_myr);
         // The odds themselves: many rolls of this planet's dice.
-        const int rolls = 400;
+        const int rolls = static_cast<int>(number("LEGENDS_ROLLS", 60));
         std::array<int, legends::kKinds> alive{}, ever{};
         int any_alive = 0, any_ever = 0;
         const auto homes = world.habitats().homes(world);
@@ -352,17 +352,23 @@ TEST_CASE("legends: weight costs length under strong gravity, and thick air hold
 
 // --- How rare they are --------------------------------------------------------------------------------
 
-TEST_CASE("legends: a planet that suits them seldom has them") {
+TEST_CASE("legends: a planet with homes for them has two or three kinds, and few of any") {
     // Fourteen planets, and each one's dice rolled many times over: the odds, not one planet's luck.
-    int rolls = 0, any = 0, ever = 0, suited = 0, suited_empty = 0, natural = 0;
+    int rolls = 0, two = 0, three = 0, suited = 0, suited_empty = 0, natural = 0, worlds = 0;
     std::array<int, legends::kKinds> alive{};
     for (uint64_t seed = 21; seed < 35; ++seed) {
         const World s = made(seed, 6, seed % 2 == 0);
         if (!s) continue;
         SocietyWorld w = s->society_world();
         const auto homes = w.habitats().homes(w);
-        natural += !s->society().legends.populations.empty();
-        for (uint64_t roll = 1; roll <= 150; ++roll) {
+        int offered = 0;
+        for (const auto &h : homes) offered += !h.empty();
+        if (offered < 4) continue;
+        ++worlds;
+        std::set<int> here;
+        for (const Population &p : s->society().legends.populations) here.insert(p.kind);
+        natural += here.size() == 2 || here.size() == 3;
+        for (uint64_t roll = 1; roll <= 40; ++roll) {
             legends::State r;
             legends::live_through_the_ages(r, w, homes, s->eon(), s->climate().coarse(), s->time_years(), 1.0, 1.0, hash64(roll));
             std::set<int> kinds;
@@ -370,10 +376,12 @@ TEST_CASE("legends: a planet that suits them seldom has them") {
                 kinds.insert(p.kind);
                 CHECK_UNARY(p.beasts.size() > static_cast<size_t>(legends::kLeastBreeders) && p.beasts.size() <= static_cast<size_t>(legends::rules(p.kind).most));
                 CHECK_UNARY(!homes[static_cast<size_t>(p.kind)].empty());
+                CHECK_UNARY(p.age_myr >= 0.0 && p.age_myr < 700.0);
+                CHECK_UNARY(w.habitats().fit(w, p.kind, p.heart) >= legends::kFit);
             }
             ++rolls;
-            any += !kinds.empty();
-            ever += !kinds.empty() || !r.lineages.empty();
+            two += kinds.size() == 2;
+            three += kinds.size() == 3;
             for (int k = 0; k < legends::kKinds; ++k) {
                 const bool has = kinds.count(k) > 0;
                 alive[static_cast<size_t>(k)] += has;
@@ -383,14 +391,32 @@ TEST_CASE("legends: a planet that suits them seldom has them") {
             CHECK(r.lore.empty());
         }
     }
-    REQUIRE(rolls > 1500);
-    MESSAGE("living: ", any, " of ", rolls, "; ever: ", ever, "; kinds with a home but none living: ", suited_empty, " of ", suited);
-    CHECK(any > rolls / 50);        // they do happen
-    CHECK(any < rolls / 6);         // most worlds have none
-    CHECK(ever < rolls * 6 / 10);   // and many never had any
-    CHECK(suited_empty > suited * 95 / 100);
-    for (int k = 0; k < legends::kKinds; ++k) CHECK_MESSAGE(alive[static_cast<size_t>(k)] < rolls / 20, legends::rules(k).id);
-    CHECK(natural <= 5);
+    REQUIRE(worlds >= 8);
+    CHECK(two + three == rolls);  // never one, never four
+    CHECK(two > rolls / 4);
+    CHECK(three > rolls / 4);
+    CHECK(natural == worlds);
+    MESSAGE("two ", two, ", three ", three, " of ", rolls, "; kinds with a home but none living: ", suited_empty, " of ", suited);
+    CHECK(suited_empty > suited / 2);  // most of what could live on a planet never came about there
+    for (int k = 0; k < legends::kKinds; ++k) CHECK_MESSAGE(alive[static_cast<size_t>(k)] < rolls * 7 / 10, legends::rules(k).id);
+}
+
+TEST_CASE("legends: a planet short of homes has fewer kinds, or none") {
+    const World s = made(5, 6, false);
+    REQUIRE(s);
+    SocietyWorld w = s->society_world();
+    Land l;  // mild, flat and green: no home for any of them but, perhaps, the open sea
+    SocietyWorld plain;
+    l.world(plain);
+    legends::State r;
+    legends::live_through_the_ages(r, plain, plain.habitats().homes(plain), s->eon(), s->climate().coarse(), s->time_years(), 1.0, 1.0, 9);
+    std::set<int> kinds;
+    for (const Population &p : r.populations) {
+        kinds.insert(p.kind);
+        CHECK(legends::rules(p.kind).sea);
+        CHECK(plain.habitats().fit(plain, p.kind, p.heart) >= legends::kFit);
+    }
+    CHECK(kinds.size() <= 2);
 }
 
 TEST_CASE("legends: where life came too late, or never, nothing arose") {

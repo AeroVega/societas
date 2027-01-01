@@ -97,6 +97,7 @@ void founding_story(Ctx &x);
 // The people on the land.
 double normal_food(SocietyWorld &world, const Group &g);
 double crowding(SocietyWorld &world, const Group &g);
+double crowding(const Society &s, SocietyWorld &world, const Group &g);
 bool stay_and_grow(SocietyWorld &world, const Group &g, double now);
 // The land already lived on or worked, and whether settlers may found beside it (settlements.cpp, the
 // rules in sim/settlements.h, namespace founding).
@@ -163,6 +164,11 @@ double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w,
 // `herd`: what the group's herds make of this land's grass (living::herd_factor).
 double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &w, int season,
                        std::array<double, economy::kKinds> *parts = nullptr, double herd = 1.0);
+// Its two halves: what the land offers, and what the hands can bring in; and how they meet.
+double survival_catch(const Group &g, const LandYield &y, const SeasonWeather &w, int season,
+                      std::array<double, economy::kKinds> *parts, double herd);
+double survival_hands(const Group &g, const LandYield &y, const SeasonWeather &w, int season);
+double gathered(double offered, double hands);
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_moves(Ctx &x);
@@ -250,6 +256,7 @@ void yearly_breeding(Ctx &x);  // and kinds are bred for the land they are grown
 void yearly_living(Ctx &x);
 // Living ecology (wildlife_people.cpp): the year of the planet's animals, and of people's dealings with them.
 void yearly_wildlife(Ctx &x);
+void yearly_wonders(Ctx &x);  // Legendary biomes (wonders_people.cpp)
 
 // Sprint 11 (economy.cpp): goods, trade and seafaring.
 std::array<double, economy::kKinds> food_parts(const LandYield &y, Way way, bool gathering);
@@ -284,6 +291,10 @@ double timber_growth_factor(const Group &g);
 double wool_need(const Group &g, const LandYield &y);
 // `g` (optional): the village making it, whose fibre plants add to the land's fibre and whose flock gives wool (living.h).
 double make_rate(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
+// The economy works ordinary salt at home or in one adjacent district.
+// An optional source edit supplies the post-edit salt flag for its districts.
+int salt_source(SocietyWorld &world, int cell, const std::vector<int32_t> &edited = {}, bool add = false);
+double salt_basin(SocietyWorld &world, int cell);
 bool makes_well(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
 int specialty_of(SocietyWorld &world, int cell, const std::array<double, economy::kKinds> &asked, const Group *g = nullptr);
 std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *index = nullptr);
@@ -294,12 +305,40 @@ void build_bridges(Ctx &x);  // a people with the labour bridges a river where g
 CrossingServices services_of(const Society &s, SocietyWorld &world);
 
 // Knowledge travels (culture.cpp): practices, language, belief and political organization.
-LandYield worked_land(const LandYield &land, const Group &g);  // the land as its weirs and tended ground make it
+LandYield worked_land(const LandYield &land, const Group &g);  // the land as its weirs, groves, gardens and milking make it
+double garden_food(const LandYield &land, const Group &g);     // what a place without fields grows in its beds
+double larder_spoil(const Group &g);                           // smoked meat, fish and game spoiling, relative
+double larder_room(const Group &g);                            // the stores' room for a place without fields, relative
+double felt_warmth(const Group &g);                            // cold kept out by felt
+double plot_land(SocietyWorld &world, const Group &g, int cell);
+// Research only (sim/mobility.h). What a season's round gives on land like this, at most `kMostCamps` camps: `fresh`
+// ranges nobody camped on this year, and `shores` stretches of water. `camps`: how many of them it takes.
+double round_food(const Group &g, const LandYield &y, const SeasonWeather &w, int sy, double herd, double fresh, double shores,
+                  int *camps = nullptr);
+double fresh_ground(const Group &g, const LandYield &y, int cell, double now);  // ranges left in this cell
+double shores_of(const LandYield &y);
+void use_ground(Group &g, int camps);  // a season stayed in this cell, in so many camps
+mobility::Choice weigh_settling(Ctx &x, const Group &g, int next_season);  // changes nothing
+void leave_camp(Group &g, double now);                          // before it moves: the camp is remembered
+double camp_standing(const Group &g, int cell, double now);     // the building left at a camp it remembers
+void reach_camp(Group &g, double now);                          // after it moves: a remembered camp is taken up again
+void part_bands(Ctx &x);
+void watch_season(const Society &s, SocietyWorld &world);
 double cell_land(SocietyWorld &world, const Group &g, int cell);
 double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices
 double culture_labour(const Group &g);                     // a worker's food, relative to way_labour
 double hands_free(const Group &g);                         // the share of hands on their own food
 void culture_shield(const Group &g, SeasonFood &f);        // canals keep part of a flood's or a low river's loss
+double record_level(const Group &g);                        // how well their accounts are kept, 0 to 1 (counting.cpp)
+double money_level(const Group &g);                         // how far goods pass for a medium, 0 to 1 (counting.cpp)
+double move_food(Group &from, Group &to, double amount);    // food between two stores, kind by kind (culture.cpp)
+double keeper_want(const Group &g);                         // the keepers its practices ask (counting.cpp)
+double teaching_strength(const Group &g);                   // how well it teaches, 0 to 1
+void yearly_keepers(Ctx &x);                                // keepers trained, and lost to hungry years
+void yearly_civic(Ctx &x);                                  // water, works, machines and sickness (civic.cpp)
+void works_season(Ctx &x, Group &g);                        // what its workshops and engines do (industry.cpp)
+void yearly_industry(Ctx &x);                               // what is built, mended and lost (industry.cpp)
+void seasonal_credit(Ctx &x);                               // loans given, repaid and broken (counting.cpp)
 double granary_spoil(const Group &g);                      // grain's spoiling, relative
 double drying_spoil(const Group &g);                       // fresh fish's spoiling, relative
 double granary_room(const Group &g);                       // the stores' room, relative
@@ -312,7 +351,7 @@ double weavers(const Group &g);                            // how fully they wea
 double both_use(const Society &s, const TradeLink &l, int p);  // how fully both ends of a link use a practice, 0 to 1
 double voyage_reach(const Group &port, double years_at_sea);   // the days under sail its voyagers dare
 void sync_roads(Society &s, SocietyWorld &world);          // the world's road cells follow the society's roads
-const std::vector<uint32_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
+const std::vector<culture::Known> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
 void carry_culture(const Group &from, Group &to);          // migrants: habits go, works stay
 void carry_annals(Society &s, const SocietyWorld &world, const Group &from, Group &to, double now);
 bool teach_with_annal(Society &s, const SocietyWorld &world, Group &g, int p, int32_t from_people, int32_t from_cell,

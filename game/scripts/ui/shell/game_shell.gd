@@ -31,7 +31,7 @@ const TRAIL_MAX := 16
 const STOP_RESULT := 7            # StopCause (sim/simulation.h)
 const REBUILD_MS := 900          # a page follows running time about once a second
 const GUARD_MS := 400            # a press this soon after another button came under the pointer was meant for the last one
-const COMPACT := 1700.0          # narrower than this, the bar's secondary buttons lose their words
+const COMPACT := 1360.0          # narrower than this, the bar's secondary buttons lose their words
 
 var main: Node
 var active := false               # there is a planet to play with
@@ -55,6 +55,7 @@ var _pairs := {}                 # group id -> its trade partners
 var _pairs_key := []
 
 var time_note: TimeNote           # why time stopped, or what it runs to
+var guide := preload("res://scripts/ui/shell/first_steps.gd").new()
 var _stop_seen := -1
 var _run_seen := []               # [paused, run_until]: the page says at once that time runs or stands
 var _settling := 0               # frames until a rebuilt page's wrapped text has its height
@@ -110,6 +111,8 @@ func setup(main_node: Node) -> void:
 	time_note = TimeNote.new()
 	add_child(time_note)
 	time_note.setup(self)
+	add_child(guide)
+	guide.setup(self)
 	_middle.add_child(main.ui.time_row)
 	for b in main.ui.bar_end:
 		_end_slot.add_child(b)
@@ -254,8 +257,7 @@ func _build_workspace() -> void:
 	_tabs.add_theme_constant_override("separation", 2)
 	stack.add_child(_tabs)
 	column.add_child(GildedOrnament.divider("arc"))
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll = ShellTheme.scroller()
 	_scroll.follow_focus = true
 	column.add_child(_scroll)
 	_body = _margins(20, 14, 20, 20)
@@ -317,7 +319,8 @@ func sync(state: Dictionary) -> void:
 			_page.live()
 	elif not _welcomed and not main.in_ages():
 		_welcomed = true
-		open("build", {"section": 0})
+		if Game.settings.guide_world < 0 or Game.settings.guide_paused:
+			open("build", {"section": 0})
 
 
 # Before and after the age of life the bar offers different things to do.
@@ -330,14 +333,15 @@ func _arrive() -> void:
 
 # The first look at a world with people in it, once the film and the choice of a mode are over.
 func welcome() -> void:
-	if people and not _welcomed and not main.name_dialog.is_open and not main.journey.playing:
+	if people and not _welcomed and not main.curated_booting and main.play_mode() != 0 and not main.name_dialog.is_open and not main.journey.playing:
 		_welcomed = true
-		if _trail.is_empty():
+		if _trail.is_empty() and (main.free_play() or Game.settings.guide_people < 0 or Game.settings.guide_paused):
 			open("world", {})
 
 
 # Another planet or another save: nothing of this one's trail applies.
 func reset() -> void:
+	guide.reset()
 	_welcomed = false
 	_sync_sig = []
 	before_jump = {}
@@ -565,6 +569,19 @@ func close() -> void:
 		UiMotion.conceal(_workspace, Vector2(1.0, 0.0), false)
 	_marks.marks = []
 	_light(PackedVector3Array())
+	if time_note != null and main != null and not main.state.is_empty():
+		time_note.sync(main.state)
+
+
+# True when the open workspace footer holds an active burnished-gold PrimaryButton.
+func has_primary_footer() -> bool:
+	if _page == null or _foot_row == null or not _workspace.visible or _workspace.has_meta("ui_motion_closing"):
+		return false
+	for c in _foot_row.get_children():
+		if c is Button and not c.is_queued_for_deletion() and c.visible and not (c as Button).disabled \
+				and String(c.theme_type_variation) == "PrimaryButton":
+			return true
+	return false
 
 
 # Esc, once tools and the older panels have had it: stop following, then a step back.
@@ -714,6 +731,8 @@ func _after_build() -> void:
 		_fit = true
 	_marks.marks = _page.marks()
 	_light(_page.lit_path())
+	if time_note != null and not main.state.is_empty():
+		time_note.sync(main.state)
 
 
 func _sync_back() -> void:
@@ -932,6 +951,8 @@ func _sync_watches(so: Dictionary) -> void:
 	for w in so.get("watches", []):
 		var k := int(w["record"])
 		var now := int(w["state"])
+		if not _watch_seen.has(k) and now == 0:
+			Game.onboarding.note_action(true, not guide.visible)
 		if _watch_seen.has(k) and int(_watch_seen[k]) == 0 and now != 0:
 			main.ui.flash("“%s” %s." % [String(w["what"]), String(w["verdict"])])
 		_watch_seen[k] = now
@@ -987,7 +1008,7 @@ static func name_of(g: Dictionary) -> String:
 # Where a place stands on the drawn ground: its models' own spot, or the land
 # at its cell while only its map symbol shows.
 func site_of(g: Dictionary) -> Vector3:
-	var at: Vector3 = main.society_view.village_site(g)
+	var at: Vector3 = main.society_view.visit_site(g)
 	return main.rig.surface_at(at.normalized()) if absf(at.length() - 1.0) < 1e-6 else at
 
 
@@ -1074,6 +1095,7 @@ func _place() -> void:
 	var width := size.x
 	var height := size.y
 	welcome()
+	guide.sync()
 	var ledger: bool = UiMotion.is_shown(main.ledger_panel)
 	var picking: bool = main.start_picker.is_open or main.commit_panel.is_open
 	var want := _page != null and not ledger and not picking
@@ -1088,6 +1110,7 @@ func _place() -> void:
 		ledger, picking, want, _workspace.visible, _workspace.has_meta("ui_motion_closing"),
 		_workspace.size.x, _workspace.size.y, base_w, ShellTheme.text_scale, _settling,
 		time_note.visible, time_note.size.y, time_note.position.x,
+		guide.visible, guide.size,
 		main.ui.continent_map.visible, main.ui.continent_map.offset_top,
 		flash.visible, flash.text, main.weather_target != Vector3.ZERO,
 		part2._alerts.size.x if part2._alerts != null else 0.0,
@@ -1102,9 +1125,16 @@ func _place() -> void:
 		var words: Label = (b.get_child(0) as HBoxContainer).get_child(1)
 		if words.visible == compact:
 			words.visible = not compact
-	var want_clock_w := clampf(width * 0.5 - (640.0 if people else 560.0), 190.0, 330.0)
+	var want_bar_h := roundf(BAR * clampf(ShellTheme.text_scale, 1.0, 1.18))
+	if not is_equal_approx(_bar.custom_minimum_size.y, want_bar_h):
+		_bar.custom_minimum_size.y = want_bar_h
+	var want_clock_w := clampf((width * 0.5 - (620.0 if people else 540.0)), 185.0 * clampf(ShellTheme.text_scale, 1.0, 1.15), 340.0)
 	if not is_equal_approx(main.ui._clock.custom_minimum_size.x, want_clock_w):
 		main.ui._clock.custom_minimum_size.x = want_clock_w
+	if main.state.has("orbit"):
+		var want_clk: String = main.ui._clock_text(main.state)
+		if main.ui._clock.text != want_clk:
+			main.ui._clock.text = want_clk
 	_mode.visible = width >= 1400.0 or not people or free_now   # Sandbox has no purses to show
 	_free.visible = people and free_now and width >= 1500.0
 	_powers.set_pressed_no_signal(powers_shown())
@@ -1116,14 +1146,17 @@ func _place() -> void:
 	if not _workspace.has_meta("ui_motion_closing") and _workspace.visible != want:
 		_workspace.visible = want
 		_workspace.modulate.a = 1.0
-	_marks.visible = _page != null and not ledger
-	var tall := height - BAR - EDGE * 2.0
+	_marks.visible = (_page != null or not guide.target_mark().is_empty()) and not ledger
+	var bar_h := maxf(BAR, _bar.size.y)
+	var tall := height - bar_h - EDGE * 2.0
 	if want:
-		var want_w := minf(maxf(base_w, WIDTH * clampf(ShellTheme.text_scale, 1.0, 1.2)), maxf(WIDTH, width - EDGE * 2.0))
+		var want_w := minf(maxf(base_w, WIDTH * clampf(ShellTheme.text_scale, 1.0, 1.24)), maxf(WIDTH, width - EDGE * 2.0))
 		if not is_equal_approx(_workspace.custom_minimum_size.x, want_w):
 			_workspace.custom_minimum_size.x = want_w
 			_workspace.offset_left = -want_w - EDGE
 			_workspace.reset_size()
+		if not is_equal_approx(_workspace.offset_top, bar_h + EDGE):
+			_workspace.offset_top = bar_h + EDGE
 		var column: Control = _workspace.get_child(0)
 		var rest := column.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
 		var h := minf(_body.get_combined_minimum_size().y, maxf(120.0, tall - rest))
@@ -1156,6 +1189,9 @@ func _place() -> void:
 	time_note.place(column + EDGE, width - side - EDGE * 2.0 - Compass.SIZE, BAR + 6.0)
 	var under := time_note.size.y + 2.0 if time_note.visible else 0.0
 	var top := BAR + EDGE + (under if time_note.position.x < column else 0.0)
+	if guide.visible:
+		guide.position = Vector2(EDGE, BAR + EDGE + under)
+		top = guide.position.y + guide.size.y + 8.0
 	for c in [[part2._alerts, 68.0], [part2._notice, 112.0]]:
 		if c[0] != null:
 			c[0].position = Vector2((width - side - c[0].size.x) * 0.5, c[1] + under)
@@ -1214,7 +1250,8 @@ class MapMarks extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _process(_delta: float) -> void:
-		var has_any: bool = not marks.is_empty() or (main != null and main.travel != null and not main.travel.mark.is_empty())
+		var guide_mark: Dictionary = shell.guide.target_mark() if shell != null and shell.guide != null else {}
+		var has_any: bool = not marks.is_empty() or not guide_mark.is_empty() or (main != null and main.travel != null and not main.travel.mark.is_empty())
 		if has_any or _had_any:
 			_had_any = has_any
 			queue_redraw()
@@ -1224,9 +1261,12 @@ class MapMarks extends Control:
 			return
 		var face := ShellTheme.heading_font()
 		var all := marks
+		var guide_mark: Dictionary = shell.guide.target_mark() if shell != null and shell.guide != null else {}
+		if not guide_mark.is_empty() and not all.any(func(m): return m.get("group", -1) == guide_mark.get("group", -2)):
+			all = all + [guide_mark]
 		var come: Dictionary = main.travel.mark
-		if not come.is_empty() and not marks.any(func(m): return m.get("group", -1) == come.get("group", -2)):
-			all = marks + [come]
+		if not come.is_empty() and not all.any(func(m): return m.get("group", -1) == come.get("group", -2)):
+			all = all + [come]
 		# What is being followed carries its own words: a ring it stands in stays away.
 		var moving := Vector2.INF
 		if come.get("bare", false) and not main.rig.behind(come["at"].call()):
@@ -1240,6 +1280,11 @@ class MapMarks extends Control:
 				if g.is_empty():
 					continue
 				at = shell.site_of(g)
+				# Keep the locator through the descent, including delayed or rejected layouts.
+				if main.rig.held and not main.rig.flying() and come.get("group", -1) == g.id \
+						and main.rig.eye().distance_to(at) * main.travel._planet_km() < 0.08 \
+						and main.society_view.places.shelter_drawn(g.id):
+					continue
 			else:
 				var there: Vector3 = m["where"].call() if m.has("where") else m["direction"]
 				at = main.rig.surface_at(there.normalized())

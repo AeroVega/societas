@@ -1,5 +1,6 @@
 // The technology web's rules (docs/technology-web.md): what each thing rests on and what drives
 // people to it is data (sim/core/data/technology.toml); these check how the simulation reads it.
+#include <ostream>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -17,7 +18,7 @@ using namespace societas::culture;
 namespace {
 
 void give(Group &g, int p, float use = 1.0f) {
-    g.culture.known |= 1u << p;
+    g.culture.known.set(p);
     g.culture.heard[p] = 1.0f;
     g.culture.use[p] = use;
     g.culture.from[p] = g.people;
@@ -41,7 +42,14 @@ double hands_used(const GroupCulture &c) {
 TEST_CASE("the web's data and the game's list of practices agree, and every reason has words") {
     const char *ids[kPractices] = {"granaries", "canals", "plough", "palisades", "drying", "pottery", "weaving",
                                    "copper", "bronze", "iron", "wheel", "roads", "masonry", "terraces",
-                                   "weirs", "tended_wild", "outrigger", "star_paths"};
+                                   "weirs", "tended_wild", "outrigger", "star_paths",
+                                   "smoke_houses", "gardens", "milk_and_felt", "plank_ships",
+                                   "tallies", "season_calendar", "knots", "writing", "weights",
+                                   "shell_money", "coin", "lending", "memory_keepers", "schools", "written_law",
+                                   "wells", "clean_springs", "drains", "tending", "isolation", "water_lift",
+                                   "watermill", "windmill", "furnaces", "pumps",
+                                   "workshops", "water_forges", "blast_furnaces", "machine_tools",
+                                   "standard_parts", "steam_engines", "railways", "steamships"};
     for (int p = 0; p < kPractices; ++p) {
         CHECK(practice_named(ids[p]) == p);
         CHECK(std::string(practice_name(p)) != "");
@@ -200,7 +208,7 @@ TEST_CASE("bands come to weirs and tended land, and to nothing else; both feed p
     }
     CHECK(g.culture.knows(kWeirs));
     CHECK(g.culture.uses(kWeirs));
-    CHECK((g.culture.known & ~((1u << kWeirs) | (1u << kTendedWild))) == 0u);
+    CHECK((g.culture.known & ~Known().set(kWeirs).set(kTendedWild)).none());
     // What the land gives them.
     const LandYield &bare = w.land(river);
     g.culture.use[kWeirs] = 1.0f;
@@ -237,12 +245,12 @@ TEST_CASE("everything a village and a people know of the web's newest things is 
     PeopleCulture c;
     for (int p = kOldPractices; p < kPractices; ++p) {
         const size_t q = static_cast<size_t>(p);
-        g.use[q] = 0.25f + 0.05f * (p - kOldPractices);
+        g.use[q] = 0.25f + 0.02f * (p - kOldPractices);  // the loader refuses over 1.5
         g.heard[q] = 0.75f;
         g.need[q] = 2.5f;
         g.work[q] = 0.5f;
         g.from[q] = p;
-        g.known |= 1u << p;
+        g.known.set(p);
         c.word[q] = "word" + std::to_string(p);
         c.practice_since[q] = 100.0 + p;
         c.practice_faded[q] = 50.0;
@@ -366,7 +374,7 @@ TEST_CASE("annals permanently record why a discovery happened, what it rested on
 
     // 5. Missing prerequisite names the missing means specifically in why_not().
     GroupCulture missing_heat;
-    missing_heat.known |= 1u << kCopperWork;
+    missing_heat.known.set(kCopperWork);
     missing_heat.against[kCopperWork] = static_cast<uint8_t>(Against::Rests);
     const std::string why_rests = why_not(kCopperWork, missing_heat);
     CHECK(why_rests.find("a fire hot enough") != std::string::npos);
@@ -496,7 +504,7 @@ TEST_CASE("farming is local: global cultivation does not turn distant foragers i
     v.survival.home = Home::Village;
     v.survival.wintered = true;
     v.tamed = 0;  // thrives on wild fish/weirs without already holding a crop
-    v.culture.known |= 1u << kWeirs;
+    v.culture.known.set(kWeirs);
     v.culture.use[kWeirs] = 1.0f;
     v.econ.hungry_year = false;
     const LandYield wy = detail::worked_land(w.land(river), v);
@@ -606,6 +614,13 @@ TEST_CASE("phase 4: a scarce good crosses five middleman towns, sustains a poor 
     const int src_cell = l.at(xs[0], 0.0);
     w.set_sources({{src_cell, SourceEdit{0.0f, 0.0f, static_cast<int8_t>(economy::kGold), 0, 0.0f, 0.0f}}});
     s.finds.push_back({0, src_cell, economy::kGold});
+    // It is the only rare bed in the country: others (dug since a worked bed gets hands before timber)
+    // would keep the road paying after this one fails.
+    std::vector<std::pair<int, SourceEdit>> sources{{src_cell, SourceEdit{0.0f, 0.0f, static_cast<int8_t>(economy::kGold), 0, 0.0f, 0.0f}}};
+    for (int c = 0; c < l.grid->cell_count(); ++c)
+        if (c != src_cell && l.on_land(c) && (economy::is_rare(w.outcrop(c).good) || w.outcrop(c).good == economy::kSilver))
+            sources.push_back({c, SourceEdit{0.0f, 0.0f, -2, 0, 0.0f, 0.0f}});
+    w.set_sources(sources);
     int32_t mid_id = -1, src_id = -1, dst_id = -1;
     for (int i = 0; i < 7; ++i) {
         const int c = l.at(xs[i], 0.0);
@@ -655,7 +670,8 @@ TEST_CASE("phase 4: a scarce good crosses five middleman towns, sustains a poor 
     CHECK(poor_peak > std::max(poor_start, poor_local_cap) * 1.15);
 
     // Now the scarce source fails: remove the gold bed and clear stock at town 0.
-    w.set_sources({{src_cell, SourceEdit{0.0f, 0.0f, -2, 0, 0.0f, 0.0f}}});
+    sources.front().second.mineral = -2;
+    w.set_sources(sources);
     for (Group &g : s.groups) g.econ.stock[economy::kGold] = 0.0;
     run(s, w, sp, 80.0);
     const Group *mid_end = s.group(mid_id);
@@ -678,7 +694,7 @@ TEST_CASE("phase 4: tin alloys with copper for bronze and v53 saves still load w
     g.survival.home = Home::Village;
     g.survival.wintered = true;
     g.tamed = living::bit(living::kWarmGrain);
-    g.culture.known |= (1u << kPottery) | (1u << kCopperWork);
+    g.culture.known.set(kPottery).set(kCopperWork);
     g.culture.use[kPottery] = 1.0f;
     g.culture.use[kCopperWork] = 1.0f;
     g.culture.work[kBronze] = 5000.0f;  // nearly worked out

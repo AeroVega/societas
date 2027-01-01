@@ -1,13 +1,13 @@
 // What volcanoes, impacts and the player's own hand left on the ground
 // (Reimagine Part One): lava, the bright rock impacts threw out, and paler or
 // darker ground, one value a cell in data_marks (SimCore.marks_image); and the
-// small shapes of the land (craters, cones, valleys), which the globe reads
-// from relief_chart (SimCore.relief_chart) above the height where streamed
-// terrain takes over. Included by globe_common.
+// chart of the whole planet's ground (SimCore.relief_chart), which
+// terrain_relief reads. Included by globe_common.
 
 uniform sampler2D data_marks : filter_nearest, repeat_disable;  // lava, how fresh, ejecta, ground tone (128: natural)
 uniform float marks_on = 0.0;
-uniform sampler2DArray relief_chart : filter_linear, repeat_disable;  // a cube-sphere face a layer, metres
+uniform sampler2DArray relief_chart : filter_linear, repeat_disable;  // a cube-sphere face a layer: land and sea depth (m), shore (km), roughness
+uniform sampler2DArray relief_waters : filter_linear, repeat_disable; // lakes' shores and salt pans
 uniform float relief_chart_on = 0.0;
 const float CHART_SIDE = 1024.0;  // SimCore::kChart, with kChartRim texels past each edge
 const float CHART_RIM = 2.0;
@@ -17,24 +17,6 @@ vec4 fetch_marks(int id) {
 	if (marks_on <= 0.0) return vec4(0.0);
 	vec4 m = texelFetch(data_marks, texel(id), 0);
 	return vec4(m.r, m.g, m.b, (m.a * 255.0 - 128.0) / 127.0);
-}
-
-float chart_m(vec3 up) {
-	int face;
-	vec2 uv;
-	dir_to_core_cube(up, face, uv);
-	vec2 at = ((uv + 1.0) * 0.5 * (CHART_SIDE - 2.0 * CHART_RIM) + CHART_RIM) / CHART_SIDE;
-	return textureLod(relief_chart, vec3(at, float(face)), 0.0).r;
-}
-
-// The small relief at a point: its slope east and north (m per km) and its height (m).
-vec3 chart_relief(vec3 up, vec3 east, vec3 north) {
-	if (relief_chart_on <= 0.0) return vec3(0.0);
-	float step_km = 8.0;
-	float a = step_km * 1000.0 / radius_m;
-	float e = chart_m(normalize(up + east * a)) - chart_m(normalize(up - east * a));
-	float n = chart_m(normalize(up + north * a)) - chart_m(normalize(up - north * a));
-	return vec3(vec2(e, n) / (2.0 * step_km), chart_m(up));
 }
 
 // A cell's share turned into an edge that wanders: 0 and 1 stay as they are.
@@ -64,9 +46,9 @@ void paint_marks(vec3 up, float land, vec4 made, float plants, float ice, float 
 	col = mix(col, tone > 0.0 ? pale : dark, clamp(abs(tone), 0.0, 1.0) * show * (1.0 - 0.8 * plants));
 
 	// Rock an impact broke and threw: pale, and patchy where it thins out.
-	float thrown = clamp(made.z * (1.0 + 1.5 * mid + 1.1 * fine + 0.5 * broad), 0.0, 1.0);
-	vec3 rubble = vec3(0.56, 0.51, 0.45) * (0.88 + 0.55 * (mid + fine + close));
-	col = mix(col, rubble, thrown * 0.80 * show * (1.0 - 0.85 * plants));
+	float thrown = clamp(made.z * (1.0 + 0.35 * mid + 0.25 * fine + 0.6 * broad), 0.0, 1.0);
+	vec3 rubble = mix(1.55 * col, vec3(0.44, 0.39, 0.33), 0.45) * (0.96 + 0.16 * (mid + fine) + 0.4 * close);
+	col = mix(col, rubble, thrown * 0.70 * show * (1.0 - 0.85 * plants));
 
 	// Lava: near black when it has just cooled, rust-brown as it weathers.
 	float lava = ragged_share(made.x, wander, 0.16);

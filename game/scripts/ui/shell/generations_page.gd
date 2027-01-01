@@ -1,6 +1,7 @@
 # Whole-game UI: what the player changed and how it came out, and the jump of
-# a generation it earns. The simulation judges and jumps (sim/modes.h); this
-# reads `society.watches` and `society.jump`.
+# a generation it earns. Unifies the just-applied receipt with its active watch
+# (zero duplicate cards) and folds older settled outcomes cleanly when arriving
+# directly from an intervention.
 #   args: made (true just after a change was made), record (that change's)
 extends ShellPage
 
@@ -8,6 +9,7 @@ const AIM_WEATHER := 10    # the one aim judged against the same seasons without
 const HOLD_SEASONS := 8.0
 
 var _counts: Array[Callable] = []   # what counts down on the page, kept in step with the bar
+var _featured_record := -1          # record unified into the top Done card, so it isn't repeated below
 
 
 func title() -> String:
@@ -48,6 +50,7 @@ func marks() -> Array:
 
 func build() -> void:
 	_counts.clear()
+	_featured_record = -1
 	var j: Dictionary = society().get("jump", {})
 	if j.get("running", false):
 		_passing(j)
@@ -55,8 +58,8 @@ func build() -> void:
 	_standing(j)
 	_followed()
 	if float(j.get("report_from", -1.0)) >= 0.0:
-		section("The last generation").add_child(choice("What changed, year %d to %d" % [Game.part2_year(float(j["report_from"])), Game.part2_year(float(j["report_years"]))],
-			"%s people then, %s after" % [Part2Hud.num(float(j["people_before"])), Part2Hud.num(float(j["people_after"]))], "", func(): shell.open("report", {})))
+		section("The last generation").add_child(link_row("What changed, year %d to %d" % [Game.part2_year(float(j["report_from"])), Game.part2_year(float(j["report_years"]))],
+			"%s people then, %s after" % [Part2Hud.num(float(j["people_before"])), Part2Hud.num(float(j["people_after"]))], "Report", func(): shell.open("report", {}), ShellTheme.ACCENT))
 
 
 func _passing(j: Dictionary) -> void:
@@ -107,36 +110,78 @@ func _standing(j: Dictionary) -> void:
 		_done(box)
 	if not _earned():
 		if j.get("can", false):
-			box.add_child(para("Live time runs at up to 1 year a second. Jump forward 10, 30 or 100 years whenever you like: time stops at the end, and the game shows what is different."))
-		else:
-			box.add_child(para(String(j.get("why", ""))))
+			box.add_child(small("Live time runs at up to 1 year a second. Jump 10, 30 or 100 years whenever you like."))
+		elif String(j.get("why", "")) != "":
+			box.add_child(small(String(j.get("why", ""))))
 		if society().get("watches", []).is_empty():
 			box.add_child(small("Whatever you do at a place is followed here until it shows whether it met its goal."))
 		return
 	if j.get("can", false):
-		box.add_child(ShellTheme.label("You may let %d years pass" % int(j.get("years", 30)), ShellTheme.SECTION, ShellTheme.ACCENT, ShellTheme.bold()))
-		box.add_child(para("Earned by %s, which met its goal. Take the years now or later. Time stops at the end, and the summary begins with that change." % _earner(j)))
-		box.add_child(small("You can hold one skip at a time. Until you take this one, other changes that meet their goals still earn Acumen, but not a second skip."))
+		box.add_child(status_banner("record", "You may let %d years pass" % int(j.get("years", 30)),
+			"Earned by %s, which met its goal. Take the years now or later." % _earner(j), ShellTheme.ACCENT))
+		box.add_child(small("You can hold one skip at a time; other goals met meanwhile still earn Acumen."))
 		return
 	if _watching():
-		box.add_child(para("When a change meets its goal, you may let 30 years pass, once, whenever you choose."))
+		var note := "When a change meets its goal, you earn 1 Acumen and a 30-year skip."
 		if String(j.get("qualification", "")) == "" and String(j.get("why", "")) != "":
-			box.add_child(small(String(j["why"])))
+			note += " " + String(j["why"])
+		box.add_child(small(note))
 	else:
-		box.add_child(para(String(j.get("qualification", "")) if String(j.get("qualification", "")) != "" else String(j.get("why", ""))))
+		var qual := String(j.get("qualification", "")) if String(j.get("qualification", "")) != "" else String(j.get("why", ""))
+		if qual != "":
+			box.add_child(para(qual))
 
 
-# What was just done, in one place: the change, what it cost and what is left.
+# Unified post-action receipt + active watch card: shows what changed, what was paid,
+# remaining Mana, live countdown, goal, and return-to-place link in ONE place.
 func _done(box: Control) -> void:
+	var target_rec := int(args.get("record", -1))
 	for w in society().get("watches", []):
-		if int(w["record"]) != int(args.get("record", -1)) or receipt(w) == "":
+		if int(w["record"]) != target_rec or receipt(w) == "":
 			continue
-		box.add_child(ShellTheme.label("Done: %s." % _named(w), ShellTheme.BODY, ShellTheme.GAIN, ShellTheme.bold()))
+		_featured_record = target_rec
+		var plate := PanelContainer.new()
+		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		plate.add_theme_stylebox_override("panel", ShellTheme._row(Color(ShellTheme.GAIN, 0.10), 12, Color(ShellTheme.GAIN, 0.42)))
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 6)
+		plate.add_child(col)
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 8)
+		col.add_child(head)
+		head.add_child(ShellTheme.label("Done: %s." % _named(w), ShellTheme.BODY, ShellTheme.GAIN, ShellTheme.bold()))
+		var left_lbl := ShellTheme.label("", ShellTheme.SMALL, ShellTheme.ACCENT, ShellTheme.bold(), false)
+		left_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		head.add_child(left_lbl)
 		var said := para("")
-		box.add_child(said)
+		col.add_child(said)
 		_count(func(): said.text = receipt(w) + ("" if main.free_play() else " You have %s Mana now." % Part2Hud.mana_held(float(society().get("mana", 0.0)))))
+		if int(w["state"]) == 0:
+			var left := int(w["seasons_left"])
+			var bar := meter(0.0, ShellTheme.GAIN) if left <= HOLD_SEASONS and int(w.aim) != AIM_WEATHER else null
+			if bar != null:
+				col.add_child(bar)
+			_count(func():
+				for now in society().get("watches", []):
+					if int(now["record"]) == target_rec and int(now["state"]) == 0:
+						left_lbl.text = "%s left" % seasons(int(now["seasons_left"]))
+						if bar != null:
+							bar.value = 1.0 - int(now["seasons_left"]) / HOLD_SEASONS)
+			col.add_child(small("Goal: " + String(w["goal"]), ShellTheme.TEXT))
+			if String(w["caveat"]) != "":
+				col.add_child(small(String(w["caveat"]), ShellTheme.ACUMEN))
+		else:
+			left_lbl.visible = false
+			result(w, col)
+		ChronicleDecision.add_outcome_links(col, main, int(w["group"]), float(w.get("began", -1.0)), target_rec, int(w["state"]) == 0)
+		var id := int(w["group"])
+		if not main.sim.get_group(id).is_empty():
+			var back_place := ShellTheme.button("Return to %s" % String(w["place"]), func(): shell.open_place(id, true, true), "QuietButton")
+			back_place.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			col.add_child(back_place)
+		box.add_child(plate)
 		return
-	box.add_child(ShellTheme.label("Done. The game now follows what comes of it.", ShellTheme.BODY, ShellTheme.GAIN, ShellTheme.bold()))
+	box.add_child(status_banner("", "Done. The game now follows what comes of it.", "", ShellTheme.GAIN))
 
 
 func _followed() -> void:
@@ -144,33 +189,46 @@ func _followed() -> void:
 	var open_ones: Array = []
 	var settled: Array = []
 	for i in range(watches.size() - 1, -1, -1):
-		(open_ones if int(watches[i]["state"]) == 0 else settled).append(watches[i])
+		var w: Dictionary = watches[i]
+		if int(w["record"]) == _featured_record:
+			continue
+		(open_ones if int(w["state"]) == 0 else settled).append(w)
 	if not open_ones.is_empty():
-		var box := section("Being followed")
+		var heading := "Also being followed" if _featured_record >= 0 else "Being followed"
+		var box := section(heading)
 		for w in open_ones:
 			box.add_child(_watch(w))
 	if not settled.is_empty():
+		# Right after applying a new change, keep older settled outcomes tucked cleanly out of the way.
+		if _featured_record >= 0:
+			add_child(more("settled_recent", "settled outcomes (%d)" % settled.size(), func(into_box: Control):
+				for w in settled.slice(0, 8):
+					into_box.add_child(_watch(w))))
+			return
 		var box := section("Settled")
 		for w in settled.slice(0, 2):
 			box.add_child(_watch(w))
 		if settled.size() > 2:
-			box.add_child(more("settled", "%d older" % (settled.size() - 2), func(into: Control):
+			box.add_child(more("settled", "%d older" % (settled.size() - 2), func(into_box: Control):
 				for w in settled.slice(2):
-					into.add_child(_watch(w))))
+					into_box.add_child(_watch(w))))
 
 
 func _watch(w: Dictionary) -> Control:
 	var at := int(w["state"])
+	var plate := PanelContainer.new()
+	plate.add_theme_stylebox_override("panel", ShellTheme._row(ShellTheme.WELL, 10, Color(ShellTheme.ACCENT, 0.16)))
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 5)
+	plate.add_child(box)
 	var left := int(w["seasons_left"])
 	var g: Dictionary = main.sim.get_group(int(w["group"]))
-	var row := fact(_named(w), "")
+	var row := fact(_named(w), "", ShellTheme.ACCENT if at == 0 else verdict_colour(w))
 	box.add_child(row)
 	if receipt(w) != "":
 		box.add_child(small(receipt(w), ShellTheme.TEXT))
 	if at == 0:
-		var bar := meter(0.0, ShellTheme.MUTED) if left <= HOLD_SEASONS and int(w.aim) != AIM_WEATHER else null
+		var bar := meter(0.0, ShellTheme.ACCENT) if left <= HOLD_SEASONS and int(w.aim) != AIM_WEATHER else null
 		if bar != null:
 			box.add_child(bar)
 		var record := int(w["record"])
@@ -180,17 +238,18 @@ func _watch(w: Dictionary) -> Control:
 					(row.get_child(1) as Label).text = "%s left" % seasons(int(now["seasons_left"]))
 					if bar != null:
 						bar.value = 1.0 - int(now["seasons_left"]) / HOLD_SEASONS)
-		box.add_child(small("The goal: " + String(w["goal"])))
+		box.add_child(small("Goal: " + String(w["goal"])))
 		if String(w["caveat"]) != "":
 			box.add_child(small(String(w["caveat"]), ShellTheme.ACUMEN))
 	else:
 		result(w, box)
+	ChronicleDecision.add_outcome_links(box, main, int(w["group"]), float(w.get("began", -1.0)), int(w.get("record", -1)), at == 0)
 	var id := int(w["group"])
 	if not g.is_empty():
-		var visit := ShellTheme.button("Visit %s" % String(w["place"]), func(): shell.open_place(id, true, true))
+		var visit := ShellTheme.button("Visit %s" % String(w["place"]), func(): shell.open_place(id, true, true), "QuietButton")
 		visit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		box.add_child(visit)
-	return box
+	return plate
 
 
 # How it came out: the verdict, the numbers it rests on, what lasts whatever the verdict, and when it was judged.
@@ -202,14 +261,15 @@ static func result(w: Dictionary, box: Control) -> void:
 	box.add_child(small("%s %s" % [judged_when(w), basis(w)]))
 
 
-# "Judged in year 54, 16 years after you acted in year 38."
+# Calendar years can differ by two even when only one full year has elapsed.
 static func judged_when(w: Dictionary) -> String:
 	if float(w["judged"]) < 0.0:
 		return ""
 	var acted := Game.part2_year(float(w["began"]))
 	var judged := Game.part2_year(float(w["judged"]))
-	var after := floori(float(w["judged"]) - float(w["began"]) + 0.000001)
-	return "Judged in year %d, %s after you acted in year %d." % [judged, "less than a year" if after < 1 else ("1 year" if after == 1 else "%d years" % after), acted]
+	if acted == judged:
+		return "You acted and the result was judged in year %d." % acted
+	return "You acted in year %d. Judged in year %d." % [acted, judged]
 
 
 # What the judgement was made against, in words: only weather has a world without it to compare.

@@ -1,6 +1,6 @@
-# Whole-game UI: the world at a glance, where every trail in the age of life
-# starts. Who needs help now, what the player set in motion, the peoples, what
-# can be taken on, and the ways to look back. Everything on it leads somewhere.
+# Whole-game UI: the world at a glance, split cleanly into Overview (what needs
+# attention now, active watches, peoples, and stewardship) and Chronicle (one
+# unified home for history, voices, charts, ledger, and weather outcomes).
 extends ShellPage
 
 const TROUBLES := 4
@@ -9,22 +9,31 @@ const PEOPLES := 4
 var _live_peoples := {}      # people id -> [meaning_label, end_label]
 var _live_watches := {}      # watch record -> end_label
 var _live_acumen: Label
-var _live_mana: Label
 var _live_challenge: Label
 var _live_flame: Label
+var _slot_decision: VBoxContainer
 var _slot_help: VBoxContainer
 var _slot_motion: VBoxContainer
 var _slot_peoples: VBoxContainer
 var _slot_take_on: VBoxContainer
 var _slot_look_back: VBoxContainer
+var _k_decision := []
 var _k_help := []
 var _k_motion := []
 var _k_peoples := []
 var _k_take_on := []
 var _k_look_back := []
+var _decision_watch := -1
+var _decision_watch_lbl: Label
+var _decision_problem := -1
+var _built_tab := -1
 var _wildlife_planet := -1
 var _wildlife_season := -1
 var _has_wildlife := false
+
+
+func _tab() -> int:
+	return int(opened.get("tab", 0))
 
 
 func _wildlife_ready(so: Dictionary) -> bool:
@@ -47,8 +56,25 @@ func title() -> String:
 func subtitle() -> String:
 	var so := society()
 	var alive := _peoples().size()
-	return "%s people, %s, year %d" % [Part2Hud.num(float(so.get("population", 0.0))), "one people" if alive == 1 else "%d peoples" % alive,
+	return "%s people · %s · year %d" % [Part2Hud.num(float(so.get("population", 0.0))), "one people" if alive == 1 else "%d peoples" % alive,
 		Game.part2_year(float(main.state.get("era_years", 0.0)))]
+
+
+func tabs() -> Array[Control]:
+	var out: Array[Control] = []
+	var labels := ["Overview", "Chronicle"]
+	for i in labels.size():
+		var idx := i
+		var b := ShellTheme.button(labels[i], func():
+			if _tab() != idx:
+				opened["tab"] = idx
+				shell.refresh_page()
+				shell.refit(), "TabButton")
+		b.toggle_mode = true
+		b.set_pressed_no_signal(_tab() == i)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		out.append(b)
+	return out
 
 
 func _section_keys() -> Array:
@@ -72,13 +98,22 @@ func _section_keys() -> Array:
 	var plist := _peoples()
 	for p in plist.slice(0, PEOPLES):
 		top_ids.append([int(p["id"]), String(p.get("name", ""))])
-	var k_help := [trouble_sig, war_sig]
-	var k_motion := [watch_sig, j.get("can", false), j.get("running", false), main.mode_rules().get("earned_jump", false)]
+	var settled_sig := []
+	for i in range(watches.size() - 1, -1, -1):
+		var w: Dictionary = watches[i]
+		if int(w["state"]) != 0:
+			settled_sig = [int(w.get("record", -1)), int(w["state"]), roundi(float(w.get("judged", -1.0)) * 4.0)]
+			break
+	var k_decision := [shell.guide.visible, int(so.get("season", 0)), floori(float(so.get("mana", 0.0))),
+		int(so.get("acumen", 0)), int(so.get("voice_key", 0)), int(so.get("resource_edits", 0)),
+		main.state.get("paused", false), int(so.get("run_until", 0)), watch_sig, settled_sig, trouble_sig]
+	var k_help := [trouble_sig, war_sig, j.get("can", false) and main.mode_rules().get("earned_jump", false), shell.guide.visible]
+	var k_motion := [watch_sig, j.get("running", false), shell.guide.visible]
 	var k_peoples := [top_ids, plist.size(), so.get("peoples", []).is_empty()]
 	var k_take_on := [main.free_play(), not so.get("promises", {}).is_empty() or not so.get("challenges", {}).is_empty(), so.get("mode", 0)]
 	var k_look_back := [int(so.get("last_weather", -1)) >= 0, not so.get("bowl", {}).is_empty(),
-		_wildlife_ready(so)]
-	return [k_help, k_motion, k_peoples, k_take_on, k_look_back]
+		_wildlife_ready(so), float(j.get("report_from", -1.0)) >= 0.0]
+	return [_tab(), k_help, k_motion, k_peoples, k_take_on, k_look_back, k_decision]
 
 
 func key() -> Array:
@@ -89,14 +124,17 @@ func live() -> void:
 	if shell != null and shell._subtitle != null:
 		shell._subtitle.text = subtitle()
 	var so := society()
-	if not _live_watches.is_empty():
+	if not _live_watches.is_empty() or _decision_watch >= 0:
 		for w in so.get("watches", []):
 			if int(w["state"]) == 0:
 				var rec := int(w.get("record", -1))
+				var left_text := "%s left" % seasons(int(w["seasons_left"]))
 				if _live_watches.has(rec):
 					var lbl: Label = _live_watches[rec]
 					if is_instance_valid(lbl):
-						lbl.text = "%s left" % seasons(int(w["seasons_left"]))
+						lbl.text = left_text
+				if rec == _decision_watch and _decision_watch_lbl != null and is_instance_valid(_decision_watch_lbl):
+					_decision_watch_lbl.text = left_text
 	if not _live_peoples.is_empty():
 		for p in so.get("peoples", []):
 			var pid := int(p["id"])
@@ -112,9 +150,7 @@ func live() -> void:
 	var part2: Part2Hud = main.ui.part2
 	var free: bool = main.free_play()
 	if _live_acumen != null and is_instance_valid(_live_acumen):
-		_live_acumen.text = "" if free else "You have %d" % int(so.get("acumen", 0))
-	if _live_mana != null and is_instance_valid(_live_mana):
-		_live_mana.text = "" if free else "You have %s" % Part2Hud.mana_held(float(so.get("mana", 0.0)))
+		_live_acumen.text = "" if free else "%d Acumen" % int(so.get("acumen", 0))
 	if _live_challenge != null and is_instance_valid(_live_challenge):
 		_live_challenge.text = part2.challenge_line(so)
 	if _live_flame != null and is_instance_valid(_live_flame):
@@ -129,7 +165,7 @@ func _peoples() -> Array:
 
 func _make_slot() -> VBoxContainer:
 	var s := VBoxContainer.new()
-	s.add_theme_constant_override("separation", 8)
+	s.add_theme_constant_override("separation", 6)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(s)
 	return s
@@ -153,65 +189,120 @@ func build() -> void:
 	_live_peoples.clear()
 	_live_watches.clear()
 	_live_acumen = null
-	_live_mana = null
 	_live_challenge = null
 	_live_flame = null
+	_decision_watch = -1
+	_decision_watch_lbl = null
+	_decision_problem = -1
+	_slot_decision = null
+	_slot_help = null
+	_slot_motion = null
+	_slot_peoples = null
+	_slot_take_on = null
+	_slot_look_back = null
+	var ks := _section_keys()
+	_built_tab = ks[0]
+	_k_help = ks[1]
+	_k_motion = ks[2]
+	_k_peoples = ks[3]
+	_k_take_on = ks[4]
+	_k_look_back = ks[5]
+	_k_decision = ks[6]
+	if _built_tab == 1:
+		_slot_look_back = _make_slot()
+		_chronicle()
+		return
+	_slot_decision = _make_slot()
 	_slot_help = _make_slot()
 	_slot_motion = _make_slot()
 	_slot_peoples = _make_slot()
 	_slot_take_on = _make_slot()
-	_slot_look_back = _make_slot()
-	var ks := _section_keys()
-	_k_help = ks[0]
-	_k_motion = ks[1]
-	_k_peoples = ks[2]
-	_k_take_on = ks[3]
-	_k_look_back = ks[4]
-	_needs_help()
-	_set_in_motion()
+	_next_decision()
+	_needs_attention()
+	_being_followed()
 	_the_peoples()
-	_take_on()
-	_look_back()
+	_stewardship()
 
 
 func update_in_place() -> bool:
+	var ks := _section_keys()
+	if ks[0] != _built_tab:
+		return false
+	if _built_tab == 1:
+		if _slot_look_back == null:
+			return false
+		if ks[5] != _k_look_back:
+			_k_look_back = ks[5]
+			_chronicle()
+		live()
+		return true
 	if _slot_help == null:
 		return false
-	var ks := _section_keys()
-	if ks[0] != _k_help:
-		_k_help = ks[0]
-		_needs_help()
-	if ks[1] != _k_motion:
-		_k_motion = ks[1]
-		_set_in_motion()
-	if ks[2] != _k_peoples:
-		_k_peoples = ks[2]
+	if ks[6] != _k_decision:
+		_k_decision = ks[6]
+		_next_decision()
+		_k_help = ks[1]
+		_needs_attention()
+		_k_motion = ks[2]
+		_being_followed()
+	else:
+		if ks[1] != _k_help:
+			_k_help = ks[1]
+			_needs_attention()
+		if ks[2] != _k_motion:
+			_k_motion = ks[2]
+			_being_followed()
+	if ks[3] != _k_peoples:
+		_k_peoples = ks[3]
 		_the_peoples()
-	if ks[3] != _k_take_on:
-		_k_take_on = ks[3]
-		_take_on()
-	if ks[4] != _k_look_back:
-		_k_look_back = ks[4]
-		_look_back()
+	if ks[4] != _k_take_on:
+		_k_take_on = ks[4]
+		_stewardship()
 	live()
 	return true
 
 
-func _needs_help() -> void:
-	var troubles: Array = society().get("problems", []).filter(func(p): return int(p["stage"]) in [1, 2] and int(p.get("quiet", 0)) == 0)
+func _next_decision() -> void:
+	_decision_watch = -1
+	_decision_watch_lbl = null
+	_decision_problem = -1
+	if shell.guide.visible:
+		_clear_slot(_slot_decision)
+		_slot_decision.visible = false
+		return
+	var info := ChronicleDecision.populate_world_slot(_slot_decision, main, shell)
+	_decision_watch = int(info.get("watch_record", -1))
+	_decision_watch_lbl = info.get("end_label", null) as Label
+	_decision_problem = int(info.get("problem_id", -1))
+
+
+func _needs_attention() -> void:
+	var so := society()
+	var j: Dictionary = so.get("jump", {})
+	var earned: bool = main.mode_rules().get("earned_jump", false) and j.get("can", false)
+	var troubles: Array = so.get("problems", []).filter(func(p):
+		return int(p["stage"]) in [1, 2] and int(p.get("quiet", 0)) == 0 and int(p["id"]) != _decision_problem)
 	troubles.sort_custom(func(a, b): return [int(a["stage"]), float(a["people"])] > [int(b["stage"]), float(b["people"])])
-	var box := _slot_section(_slot_help, "Who needs help")
-	for c in society().get("contacts", []):
+	var box := _slot_section(_slot_help, "Also needs attention" if _decision_problem >= 0 else "Needs attention")
+	if earned:
+		box.add_child(focus_choice("%d years are yours to let pass" % int(j.get("years", 30)),
+			"A change you made met its goal", "Ready", func(): shell.open("generations", {}), ShellTheme.ACCENT))
+	for c in so.get("contacts", []):
 		if not c.get("current", true) or not (c.get("war", false) or int(c.get("threat", 0)) > 0):
 			continue
 		var path: PackedVector3Array = c.get("path", PackedVector3Array())
 		var at: Vector3 = c.get("war_place", path[path.size() / 2] if not path.is_empty() else Vector3.ZERO)
 		var war: bool = c.get("war", false)
-		box.add_child(choice("%s and %s" % [Part2Hud.people_name(main.ui.part2.find_people(int(c["a"]))), Part2Hud.people_name(main.ui.part2.find_people(int(c["b"])))],
-			"They are at war" if war else "Hunger beside full stores: raiders may come", "War" if war else "Threat", func(): main.travel.to_land(at, "War" if war else "Raiders may come"), ShellTheme.LOSS))
+		box.add_child(focus_choice("%s and %s" % [Part2Hud.people_name(main.ui.part2.find_people(int(c["a"]))), Part2Hud.people_name(main.ui.part2.find_people(int(c["b"])))],
+			"They are at war" if war else "Hunger beside full stores: raiders may come", "War" if war else "Threat",
+			func(): main.travel.to_land(at, "War" if war else "Raiders may come"), ShellTheme.LOSS))
 	if troubles.is_empty():
 		if box.get_child_count() == 1:
-			box.add_child(para("No one is in trouble that you know of."))
+			if _slot_decision != null and _slot_decision.visible:
+				_clear_slot(_slot_help)
+				_slot_help.visible = false
+			else:
+				box.add_child(small("No community is in trouble right now. Click any village on the map to visit it."))
 		return
 	var worst_by_problem := {}
 	for g in main.sim.get_trouble_groups():
@@ -240,7 +331,7 @@ func _trouble(p: Dictionary, worst := {}) -> Control:
 	var now := int(p["stage"]) == 2
 	var cause := sentence(String(p.get("cause", "")))
 	var dir: Vector3 = p["direction"]
-	return choice("%s at %s" % [sentence(String(p.get("kind_name", "trouble"))), GameShell.name_of(worst) if not worst.is_empty() else String(p.get("place", ""))],
+	return focus_choice("%s at %s" % [sentence(String(p.get("kind_name", "trouble"))), GameShell.name_of(worst) if not worst.is_empty() else String(p.get("place", ""))],
 		cause if cause != "" else "%s people" % Part2Hud.num(float(p["people"])), "Now" if now else "Coming",
 		func():
 			if worst.is_empty():
@@ -250,21 +341,17 @@ func _trouble(p: Dictionary, worst := {}) -> Control:
 		ShellTheme.LOSS if now else ShellTheme.ACUMEN)
 
 
-func _set_in_motion() -> void:
+func _being_followed() -> void:
 	_live_watches.clear()
-	var j: Dictionary = society().get("jump", {})
-	var open_ones: Array = society().get("watches", []).filter(func(w): return int(w["state"]) == 0)
-	var earned: bool = main.mode_rules().get("earned_jump", false) and j.get("can", false)
-	if open_ones.is_empty() and not earned:
+	var open_ones: Array = society().get("watches", []).filter(func(w): return int(w["state"]) == 0 and int(w.get("record", -1)) != _decision_watch)
+	if open_ones.is_empty():
 		_clear_slot(_slot_motion)
 		_slot_motion.visible = false
 		return
-	var box := _slot_section(_slot_motion, "What you set in motion")
-	if earned:
-		box.add_child(choice("%d years are yours to let pass" % int(j.get("years", 30)), "A change you made met its goal", "Ready", func(): shell.open("generations", {}), ShellTheme.ACCENT))
+	var box := _slot_section(_slot_motion, "Also being followed" if _decision_watch >= 0 else "Being followed")
 	for w in open_ones.slice(-3):
-		var b := choice(act_at(w, String(main.sim.get_group(int(w["group"])).get("place", ""))),
-			String(w["goal"]), "%s left" % seasons(int(w["seasons_left"])), func(): shell.open("generations", {}))
+		var b := link_row(act_at(w, String(main.sim.get_group(int(w["group"])).get("place", ""))),
+			String(w["goal"]), "%s left" % seasons(int(w["seasons_left"])), func(): shell.open("generations", {}), ShellTheme.ACCENT)
 		var row: Control = b.get_child(0)
 		if row.get_child_count() > 1:
 			_live_watches[int(w.get("record", -1))] = row.get_child(1) as Label
@@ -290,8 +377,8 @@ func _the_peoples() -> void:
 func _people(p: Dictionary) -> Control:
 	var id := int(p["id"])
 	var n := int(p["groups"])
-	var b := choice(Part2Hud.people_name(p), "%s in %d %s" % [Part2Hud.WAY_WORDS[clampi(int(p["way"]), 0, 4)], n, "place" if n == 1 else "places"],
-		Part2Hud.short_number(float(p["population"])), func(): shell.open_people(id))
+	var b := link_row(Part2Hud.people_name(p), "%s in %d %s" % [Part2Hud.WAY_WORDS[clampi(int(p["way"]), 0, 4)], n, "place" if n == 1 else "places"],
+		Part2Hud.short_number(float(p["population"])), func(): shell.open_people(id), ShellTheme.TEXT)
 	var row: Control = b.get_child(0)
 	var words: Control = row.get_child(0)
 	var mean_lbl: Label = words.get_child(1) if words.get_child_count() > 1 else null
@@ -299,55 +386,57 @@ func _people(p: Dictionary) -> Control:
 	_live_peoples[id] = [mean_lbl, end_lbl]
 	var sw := ColorRect.new()   # their colour on the map
 	sw.color = SocietyView.people_colour(id)
-	sw.custom_minimum_size = Vector2(6, 0)
+	sw.custom_minimum_size = Vector2(5, 0)
 	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(sw)
 	row.move_child(sw, 0)
 	return b
 
 
-func _take_on() -> void:
+# Distinct stewardship paths (Powers and Record live in the top bar; no duplicate clutter here).
+func _stewardship() -> void:
 	_live_acumen = null
-	_live_mana = null
 	_live_challenge = null
 	_live_flame = null
 	var part2: Part2Hud = main.ui.part2
 	var so := society()
 	var free: bool = main.free_play()
-	var box := _slot_section(_slot_take_on, "What you can take on")
-	var b_ac := choice("Help a people", "A Great Person, a rite or a project", "" if free else "You have %d" % int(so.get("acumen", 0)), part2.toggle_acumen, ShellTheme.ACUMEN)
+	var box := _slot_section(_slot_take_on, "Stewardship")
+	var b_ac := link_row("Help a people", "A Great Person, a rite or a project", "" if free else "%d Acumen" % int(so.get("acumen", 0)), part2.toggle_acumen, ShellTheme.ACUMEN)
 	var ac_row: Control = b_ac.get_child(0)
 	_live_acumen = ac_row.get_child(1) as Label if ac_row.get_child_count() > 1 else null
 	box.add_child(b_ac)
-	var b_mn := choice("Use a power", "Rain, rivers, land and climate", "" if free else "You have %s" % Part2Hud.mana_held(float(so.get("mana", 0.0))),
-		func(): shell.open_panel("powers"), ShellTheme.MANA)
-	var mn_row: Control = b_mn.get_child(0)
-	_live_mana = mn_row.get_child(1) as Label if mn_row.get_child_count() > 1 else null
-	box.add_child(b_mn)
 	if free:
-		box.add_child(choice("Change what the land holds", "Forest, ore, fish, wild kinds and what villages keep. Or click any land", "",
+		box.add_child(link_row("Change what the land holds", "Forest, ore, fish, wild kinds and village stores", "",
 			func(): shell.open("land", {"group": -1, "direction": main.rig.target})))
 	if not so.get("promises", {}).is_empty() or not so.get("challenges", {}).is_empty():
-		var b_ch := choice("Challenges", part2.challenge_line(so), "", part2.toggle_promises)
+		var b_ch := link_row("Challenges", part2.challenge_line(so), "", part2.toggle_promises)
 		var ch_words: Control = b_ch.get_child(0).get_child(0)
 		_live_challenge = ch_words.get_child(1) as Label if ch_words.get_child_count() > 1 else null
 		box.add_child(b_ch)
-	var b_fl := choice("Carry the flame", part2.flame_line(so), "", func(): part2.toggle_flame())
+	var b_fl := link_row("Carry the flame", part2.flame_line(so), "", func(): part2.toggle_flame())
 	var fl_words: Control = b_fl.get_child(0).get_child(0)
 	_live_flame = fl_words.get_child(1) as Label if fl_words.get_child_count() > 1 else null
 	box.add_child(b_fl)
 
 
-func _look_back() -> void:
+# Unified archival hub: every historical and analytical surface in one place.
+func _chronicle() -> void:
 	var part2: Part2Hud = main.ui.part2
-	var box := _slot_section(_slot_look_back, "Look back")
-	box.add_child(choice("The record", "What happened, and why", "", main.toggle_history))
-	box.add_child(choice("What people say", "Voices, place by place", "", main.toggle_chronicles))
-	if _wildlife_ready(society()):
-		box.add_child(choice("The animals", "What lives on this planet beside its people", "", func(): shell.open("animal", {"species": -1})))
-	box.add_child(choice("The ledger", "Every people, place and route in figures", "", main.toggle_ledger))
-	box.add_child(choice("Charts", "Population, births, food, reserves, trade, practices and land", "", part2.toggle_trends))
-	if int(society().get("last_weather", -1)) >= 0:
-		box.add_child(choice("What the weather did", "Who gained food by your weather, and who lost", "", part2.toggle_weather))
-	if not society().get("bowl", {}).is_empty():
-		box.add_child(choice("The spare bowl", "Where the first gift of food travelled", "", part2.toggle_bowl))
+	var so := society()
+	var box := _slot_section(_slot_look_back, "History & figures")
+	box.add_child(link_row("Generations & outcomes", "What you changed, how it held, and Time Jump", "", func(): shell.open("generations", {})))
+	var j: Dictionary = so.get("jump", {})
+	if float(j.get("report_from", -1.0)) >= 0.0:
+		box.add_child(link_row("Last generation report", "Year %d to %d" % [Game.part2_year(float(j["report_from"])), Game.part2_year(float(j["report_years"]))], "",
+			func(): shell.open("report", {})))
+	box.add_child(link_row("The record", "Chronological events and causes", "", main.toggle_history))
+	box.add_child(link_row("What people say", "Voices, place by place", "", main.toggle_chronicles))
+	box.add_child(link_row("The ledger", "Every people, settlement and route in figures", "", main.toggle_ledger))
+	box.add_child(link_row("Charts", "Population, food, reserves, trade and practices", "", part2.toggle_trends))
+	if int(so.get("last_weather", -1)) >= 0:
+		box.add_child(link_row("What the weather did", "Who gained food by your weather, and who lost", "", part2.toggle_weather))
+	if _wildlife_ready(so):
+		box.add_child(link_row("The animals", "What lives on this planet beside its people", "", func(): shell.open("animal", {"species": -1})))
+	if not so.get("bowl", {}).is_empty():
+		box.add_child(link_row("The spare bowl", "Where the first gift of food travelled", "", part2.toggle_bowl))
