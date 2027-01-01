@@ -4,6 +4,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Active plans and design libraries
 
+- [Legendary biomes](legendary-biomes-plan.md): nine rare place concepts, endemic wildlife, and revised planet-level rarity for legendary beasts. Planning only; implementation waits for PR #133 and owner direction.
 - [Full technology web expansion](full-technology-web-plan.md): brainstorming from stone tools to modern civilization, building on existing phases. Planning only.
 
 - [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
