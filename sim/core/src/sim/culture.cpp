@@ -14,6 +14,7 @@
 #include "societas/util/rng.h"
 #include "culture_web.h"
 #include "society_internal.h"
+#include "stock.h"
 
 namespace societas {
 
@@ -708,13 +709,7 @@ double move_food(Group &from, Group &to, double amount) {
     amount = std::clamp(amount, 0.0, std::min(have, from.stores));
     if (amount <= 0.0 || have <= 0.0) return 0.0;
     const double f = amount / have;
-    for (const int k : kinds) {
-        const double t = from.econ.stock[k] * f;
-        from.econ.stock[k] -= t;
-        from.econ.year.other[k] -= t;
-        to.econ.stock[k] += t;
-        to.econ.year.other[k] += t;
-    }
+    for (const int k : kinds) transfer_share(from, to, k, f);
     from.stores = std::max(0.0, from.stores - amount);
     to.stores += amount;
     return amount;
@@ -2332,7 +2327,7 @@ void yearly_culture(Ctx &x) {
         if (gc.use[kPalisades] > 0.0f && !gc.stone[kPalisades]) {
             const double want = kPalisadeTimber * economy::kNeedTimber * g.population * gc.use[kPalisades];
             const double take = std::min(want, g.econ.stock[economy::kTimber]);
-            g.econ.stock[economy::kTimber] -= take;
+            detail::consume_stock(g, economy::kTimber, take);
             g.econ.year.used[economy::kTimber] += take;
         }
     }

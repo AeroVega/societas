@@ -7,6 +7,8 @@
 
 #include "doctest/doctest.h"
 #include "made_up_land.h"
+#include "../../core/src/sim/society_internal.h"
+#include "../../core/src/sim/stock.h"
 
 using namespace societas;
 using namespace societas::economy;
@@ -111,6 +113,24 @@ struct GulfRun {
 
 }  // namespace
 
+TEST_CASE("imported goods follow gifts, splits and timber upkeep before a save") {
+    Group donor, kin, daughter;
+    donor.stores = donor.econ.stock[kFish] = 8;
+    donor.econ.flow.imported_stock[kFish] = 6;
+    CHECK(detail::move_food(donor, kin, 4) == 4);
+    CHECK(donor.econ.flow.imported_stock[kFish] == 3);
+    CHECK(kin.econ.flow.imported_stock[kFish] == 3);
+    detail::econ_split(kin, daughter, 0.5);
+    CHECK(kin.econ.flow.imported_stock[kFish] == 1.5);
+    CHECK(daughter.econ.flow.imported_stock[kFish] == 1.5);
+    donor.econ.stock[kTimber] = 10;
+    donor.econ.flow.imported_stock[kTimber] = 8;
+    detail::consume_stock(donor, kTimber, 5);
+    CHECK(donor.econ.flow.imported_stock[kTimber] == 4);
+    detail::consume_stock(donor, kTimber, 5);
+    CHECK(donor.econ.flow.imported_stock[kTimber] == 0);
+}
+
 TEST_CASE("every village's goods add up: made, used, spoiled, carried and lost, season by season") {
     GulfRun g(true);
     int checked = 0;
@@ -127,6 +147,10 @@ TEST_CASE("every village's goods add up: made, used, spoiled, carried and lost, 
         for (const Group &gr : g.s.groups) {
             // The food kinds are the food store.
             CHECK(food_kinds(gr) == doctest::Approx(gr.stores).epsilon(1e-9).scale(1.0));
+            for (int k = 0; k < kKinds; ++k) {
+                CHECK(gr.econ.flow.imported_stock[k] >= 0.0);
+                CHECK(gr.econ.flow.imported_stock[k] <= gr.econ.stock[k]);
+            }
         }
         if (g.s.groups.size() != groups) continue;  // a village founded: its goods came from another (booked as `other`)
         for (const Before &b : before) {
