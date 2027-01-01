@@ -527,7 +527,7 @@ RecordEntry &Society::add(RecordEntry e) {
         // The arrival stays; then the oldest finished entry goes.
         for (size_t i = 1; i < record.size(); ++i)
             if (!record[i].open && std::find(kept.begin(), kept.end(), record[i].id) == kept.end()) {
-                archive.push(record[i]);
+                archive.push(record[i], &record);
                 record.erase(record.begin() + static_cast<long>(i));
                 break;
             }
@@ -544,7 +544,7 @@ RecordEntry &Society::add(RecordEntry e) {
                 return std::none_of(weather_traces.begin(), weather_traces.end(),
                                     [&](const WeatherTrace &trace) { return trace.record == r.id; });
             });
-            archive.push(*discard);
+            archive.push(*discard, &record);
             record.erase(discard);
         }
     }

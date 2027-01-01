@@ -17,10 +17,10 @@ var _text_size: OptionButton
 var _autosave: OptionButton
 var _developer: CheckBox
 var _reduce_motion: CheckBox
-var _living_pause: CheckBox
 var _reduce_flashes: CheckBox
 var _formation: CheckBox
 var _attention: MenuButton
+var _stops: OptionButton
 var _management: CheckBox
 var _graphics: OptionButton
 var _earth_years: CheckBox
@@ -121,12 +121,25 @@ func _ready() -> void:
 	_attention.text = "Pause events"
 	_attention.flat = false
 	Game.setup_pause_menu(_attention)
-	_row(grid, "Automatic pauses (age of life)", _attention)
+	var stops := HBoxContainer.new()
+	stops.add_theme_constant_override("separation", 8)
+	_stops = OptionButton.new()
+	for n in Game.WATCH_STOPS:
+		_stops.add_item(n)
+	_stops.tooltip_text = "Whether anything that happens stops time. Never: it goes to the Chronicle and the record, and time runs on."
+	_stops.item_selected.connect(func(i):
+		Game.set_setting("watch_stops", i)
+		_show_stops())
+	stops.add_child(_stops)
+	stops.add_child(_attention)
+	_row(grid, "Events stop time", stops)
 
 	_management = CheckBox.new()
 	_management.text = "Bring back Mana, Acumen, powers and challenges"
 	_management.tooltip_text = "Off: a world is watched, and Sandbox is where it can be changed.\nOn: the earlier design, whole. Chronicles pays for powers with Mana and Acumen and earns its jumps, and challenges and the Flame can be taken on.\nThe people and their history are simulated the same way either way."
-	_management.toggled.connect(func(on): Game.set_setting("management", on))
+	_management.toggled.connect(func(on):
+		Game.set_setting("management", on)
+		_show_stops())
 	_row(grid, "Management layer (retired)", _management)
 
 	_earth_years = CheckBox.new()
@@ -139,12 +152,6 @@ func _ready() -> void:
 	_reduce_motion.text = "Fades only: panels and buttons don't move or scale"
 	_reduce_motion.toggled.connect(func(on): Game.set_setting("reduce_motion", on))
 	_row(grid, "Reduce motion", _reduce_motion)
-
-	_living_pause = CheckBox.new()
-	_living_pause.text = "Water, people and animals go on moving"
-	_living_pause.tooltip_text = "While time is stopped, nothing happens in history: no one ages, eats or builds. The scene still moves, unless Reduce motion is on."
-	_living_pause.toggled.connect(func(on): Game.set_setting("living_pause", on))
-	_row(grid, "While time is stopped", _living_pause)
 
 	_reduce_flashes = CheckBox.new()
 	_reduce_flashes.text = "Dim impacts, no lightning, steady seasons"
@@ -230,6 +237,13 @@ func _row(grid: GridContainer, label: String, control: Control) -> void:
 	grid.add_child(control)
 
 
+# The watcher's choice, and under it the kinds; under the management layer, its own list of kinds alone.
+func _show_stops() -> void:
+	var managed := bool(Game.settings.get("management", false))
+	_stops.visible = not managed
+	_attention.visible = managed or int(Game.settings.get("watch_stops", 0)) > 0
+
+
 func refresh() -> void:
 	var s: Dictionary = Game.settings
 	_resolution.select(maxi(0, Game.RESOLUTIONS.find(s.resolution)))
@@ -245,8 +259,9 @@ func refresh() -> void:
 	_text_size.select(ts_idx)
 	_autosave.select(maxi(0, Game.AUTOSAVE_MINUTES.find(s.autosave_minutes)))
 	_developer.set_pressed_no_signal(s.developer_mode)
+	_stops.select(clampi(int(s.get("watch_stops", 0)), 0, Game.WATCH_STOPS.size() - 1))
+	_show_stops()
 	_reduce_motion.set_pressed_no_signal(s.get("reduce_motion", false))
-	_living_pause.set_pressed_no_signal(s.get("living_pause", true))
 	_reduce_flashes.set_pressed_no_signal(s.get("reduce_flashes", false))
 	_formation.set_pressed_no_signal(s.get("formation_film", true))
 	_graphics.select(clampi(int(s.get("graphics", GraphicsQuality.DEFAULT)), 0, GraphicsQuality.NAMES.size() - 1))

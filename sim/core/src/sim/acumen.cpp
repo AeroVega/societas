@@ -114,7 +114,7 @@ void Society::inspire(int id, int choice, const HexGrid &grid, double now) {
     RecordEntry e;
     e.kind = RecordKind::Intervention;
     e.years = now;
-    e.cause = free_play() ? "Your choice (free in Sandbox)." : "You spent " + std::to_string(cost(choice)) + " Acumen.";
+    e.cause = free_play() ? "Your choice (an experiment or Sandbox: free)." : "You spent " + std::to_string(cost(choice)) + " Acumen.";
     if (choice == trade_lens_instrument) {
         trade_lens = true;
         e.title = "The trade lens";
@@ -155,7 +155,7 @@ void Society::inspire(int id, int choice, const HexGrid &grid, double now) {
         e.title = culture::belief_name(b);
         e.text = "A vow made at " + detail::town_in(g) + " spreads among their people. " + culture::belief_does(b);
     }
-    e.cause = free_play() ? "Your choice (free in Sandbox)." : "You spent " + std::to_string(cost(choice)) + " Acumen.";
+    e.cause = free_play() ? "Your choice (an experiment or Sandbox: free)." : "You spent " + std::to_string(cost(choice)) + " Acumen.";
     add(e);
 }
 

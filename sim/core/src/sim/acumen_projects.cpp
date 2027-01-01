@@ -135,7 +135,7 @@ void Society::begin_project(int32_t id, int kind, const HexGrid &grid, double no
     e.years = now;
     e.title = project_name(kind);
     e.text = plan.text;
-    e.cause = free_play() ? "Your choice (free in Sandbox)." : "You spent " + std::to_string(cost(kind)) + " Acumen.";
+    e.cause = free_play() ? "Your choice (an experiment or Sandbox: free)." : "You spent " + std::to_string(cost(kind)) + " Acumen.";
     if (host) {
         e.has_place = true;
         e.place = grid.center(host->cell);

@@ -20,8 +20,9 @@ class ByteReader;
 class RecordArchive {
 public:
     // Two tiers. Every entry let go joins the recent pages. When those are full the oldest
-    // page goes, and only its turning points (`lasting`) move to the lasting pages; the rest
-    // is forgotten and counted. When the lasting pages are full too, their oldest page goes.
+    // page goes. Its turning points (`lasting`), the first of each kind still held, and any
+    // entry that a kept one names as its cause move to the lasting pages; the rest is
+    // forgotten and counted. When the lasting pages are full too, their oldest page goes.
     static constexpr size_t kPage = 256;
     static constexpr size_t kMaxPages = 80;
     static constexpr size_t kMaxLastingPages = 32;
@@ -30,7 +31,8 @@ public:
     // A war, a new people, a first meeting, an upheaval, a town reached, what the person did.
     static bool lasting(const RecordEntry &entry);
 
-    void push(const RecordEntry &entry);
+    // `live`: the record the entry is leaving, whose causes are kept like the archive's own.
+    void push(const RecordEntry &entry, const std::vector<RecordEntry> *live = nullptr);
     size_t size() const { return lasting_.size() + recent_.size(); }
     uint64_t dropped() const { return dropped_; }                  // forgotten, of any sort
     uint64_t dropped_lasting() const { return dropped_lasting_; }  // of those, turning points

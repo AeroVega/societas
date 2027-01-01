@@ -3721,7 +3721,7 @@ func _sync_war(state: Dictionary) -> void:
 func _breathe_war() -> void:
 	if _war_lines == null or _war_lines.mesh == null or _war_mat == null:
 		return
-	var k := 1.0 if UiMotion.reduced() else 0.85 + 0.15 * sin(Time.get_ticks_msec() / 1000.0 * TAU * 0.6)
+	var k := 1.0 if UiMotion.reduced() else 0.85 + 0.15 * sin(float(main.flow_time) * TAU * 0.6)
 	_war_mat.set_shader_parameter("opacity_scale", k)
 
 

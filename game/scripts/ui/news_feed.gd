@@ -31,6 +31,7 @@ var _title: Label
 var _foot: Button
 var _planet := -1
 var _since := -1.0           # the year time was last set going
+var _from := 0.0             # the year the rows tell from
 var _was_paused := true
 var _shown := []             # what the rows were last made from
 var _next_ms := 0
@@ -78,7 +79,7 @@ func setup(main_node: Node) -> void:
 	_rows.add_theme_constant_override("separation", 2)
 	_scroll.add_child(_rows)
 
-	_foot = UiTheme.button("", func(): main.ui.shell.open_panel("record"))
+	_foot = UiTheme.button("", func(): main.history_panel.show_span(_from))
 	_foot.flat = true
 	_foot.focus_mode = Control.FOCUS_ALL
 	_foot.clip_text = true
@@ -176,6 +177,7 @@ func _sync_chronicle(so: Dictionary) -> void:
 	var stopped := paused != _was_paused
 	_was_paused = paused
 	var from := maxf(0.0, minf(_since, now - LEAST_BACK))
+	_from = from
 	var ticks := Time.get_ticks_msec()
 	var key := [int(so.get("record_key", 0)), so.get("follows", PackedInt32Array()), int(floor(from))]
 	if not (fresh or stopped) and (ticks < _next_ms or (_shown.size() > 0 and _shown[0] == key)):
@@ -188,7 +190,7 @@ func _sync_chronicle(so: Dictionary) -> void:
 	moments.sort_custom(func(a, b): return [float(a.last_years), int(a.id)] > [float(b.last_years), int(b.id)])
 	var word := Game.part2_year_word()
 	var entries := int(told.get("span_entries", 0))
-	_foot.text = "Since %s %d: %s · Open the record" % [word, Game.part2_year(from), "nothing written" if entries == 0 else Part2Hud.count(entries, "entry", "entries")]
+	_foot.text = "Since %s %d: %s · Read them" % [word, Game.part2_year(from), "nothing written" if entries == 0 else Part2Hud.count(entries, "entry", "entries")]
 	var rows := moments.map(func(m): return [int(m.id), int(m.count), bool(m.followed)])
 	var same: bool = _shown.size() > 1 and _shown[1] == rows
 	_shown = [key, rows]

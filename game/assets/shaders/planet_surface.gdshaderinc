@@ -1371,7 +1371,7 @@ vec3 apply_surface_indicators(vec3 col, vec3 up, inout vec3 glow_out) {
 		glow_out += vec3(1.2, 0.82, 0.55) * edge * shock_alpha * shock_alpha * 0.22;
 	}
 	if (mark_count > 0) {
-		float breathe = 0.72 + 0.28 * sin(TIME * 3.1);
+		float breathe = 0.72 + 0.28 * sin(u_planet_time * 3.1);
 		for (int i = 0; i < mark_count; i++) {
 			float ang = acos(clamp(dot(up, marks[i].xyz), -1.0, 1.0));
 			float width = max(fwidth(ang) * 2.2, 1e-7);   // a line of a few pixels at every height

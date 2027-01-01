@@ -122,10 +122,11 @@ TEST_CASE("chronicle: a full archive forgets everyday entries and keeps the turn
     const int n = static_cast<int>(RecordArchive::kMax + RecordArchive::kPage);
     // A war among the oldest entries, which are otherwise camps being settled.
     for (int i = 0; i < n; ++i) a.push(entry(i, i * 0.01, i == 5 ? RecordKind::War : RecordKind::Settled));
-    CHECK(a.size() == RecordArchive::kMax + 1);
-    CHECK(a.dropped() == RecordArchive::kPage - 1);
+    CHECK(a.size() == RecordArchive::kMax + 2);  // the war, and the first camp ever settled
+    CHECK(a.dropped() == RecordArchive::kPage - 2);
     CHECK(a.dropped_lasting() == 0);
-    CHECK(a.find(0) == nullptr);
+    CHECK(a.find(0) != nullptr);
+    CHECK(a.find(1) == nullptr);
     CHECK(a.find(5) != nullptr);
     CHECK(a.find(n - 1) != nullptr);
 
@@ -137,6 +138,118 @@ TEST_CASE("chronicle: a full archive forgets everyday entries and keeps the turn
     CHECK(back.size() == a.size());
     CHECK(back.dropped() == a.dropped());
     CHECK(back.find(5) != nullptr);
+}
+
+TEST_CASE("chronicle: a full archive keeps what a kept entry names as its cause, and the first harvest") {
+    RecordArchive a;
+    std::vector<RecordEntry> record;
+    const int n = static_cast<int>(RecordArchive::kMax + RecordArchive::kPage);
+    RecordEntry still = entry(n, 1000.0, RecordKind::Moved);
+    still.cause_record = 7;  // cited by an entry the record still holds
+    record.push_back(still);
+    for (int i = 0; i < n; ++i) {
+        RecordEntry e = entry(i, i * 0.01, i == 11 || i == 12 ? RecordKind::Harvest : RecordKind::Settled);
+        if (i == static_cast<int>(RecordArchive::kPage) + 3) e.cause_record = 8;  // cited from a later page
+        a.push(e, &record);
+    }
+    CHECK(a.find(7) != nullptr);
+    CHECK(a.find(8) != nullptr);
+    CHECK(a.find(11) != nullptr);
+    CHECK(a.find(12) != nullptr);
+    CHECK(a.find(9) == nullptr);
+}
+
+TEST_CASE("chronicle: a cause that is no longer kept is told apart from no cause at all") {
+    Society s;
+    RecordEntry orphan = entry(3, 60.0, RecordKind::Settled);
+    orphan.cause_record = 1;
+    s.record.push_back(orphan);
+    s.record.push_back(entry(4, 61.0, RecordKind::Settled));
+    s.next_record = 5;
+    bool missing = false;
+    CHECK(digest::grew_from(s, 3, 6, &missing).empty());
+    CHECK(missing);
+    CHECK(digest::grew_from(s, 4, 6, &missing).empty());
+    CHECK_FALSE(missing);
+}
+
+TEST_CASE("chronicle: entries let go before there was an archive are counted as unrecorded") {
+    Simulation sim;
+    begin_watched(sim);
+    Society &s = const_cast<Society &>(sim.society());
+    s.record = {entry(40, 10.0, RecordKind::Settled)};  // as a version 71 save would open
+    s.archive.clear();
+    s.next_record = 41;
+    const digest::Chronicle c = digest::chronicle(s, sim.grid(), digest::Query{});
+    CHECK(c.held == 1);
+    CHECK(c.unrecorded == 40);
+}
+
+TEST_CASE("chronicle: the slowest speed moves history, by a second for each second") {
+    Simulation sim;
+    begin_watched(sim);
+    run_to(sim, society::kDefaultSpeed, 25.0);
+    sim.apply(Command::set_speed(0));
+    sim.apply(Command::set_paused(false));
+    const double at = sim.era_years(), dt = sim.tick_dt_years();
+    for (int i = 0; i < 900; ++i) sim.step();
+    CHECK(dt > 0.0);
+    CHECK(sim.era_years() - at == doctest::Approx(900.0 * dt).epsilon(1e-3));
+    CHECK(sim.era_years() - at < 1e-5);  // half a minute of watching: a few minutes of history at most
+}
+
+TEST_CASE("chronicle: letting events stop time, or not, gives the same history") {
+    std::vector<std::string> first;
+    for (const Attention level : {Attention::Never, Attention::Everything}) {
+        Simulation sim;
+        begin_watched(sim);
+        sim.apply(Command::playtest(PlaytestAid::NoStops, false));
+        sim.apply(Command::set_attention(static_cast<int32_t>(level)));
+        int stops = 0;
+        sim.apply(Command::playtest(PlaytestAid::RunToYear, true, 60.0));
+        for (int i = 0; i < 4000000 && sim.era_years() < 60.0; ++i) {
+            if (sim.paused()) {
+                ++stops;
+                sim.apply(Command::set_paused(false));
+            }
+            sim.step();
+        }
+        if (level == Attention::Never) CHECK(stops == 0);
+        else CHECK(stops > 0);
+        std::vector<std::string> told;
+        for (const RecordEntry &e : sim.society().record) told.push_back(std::to_string(e.years) + " " + e.text);
+        for (const Group &g : sim.society().groups) told.push_back(std::to_string(g.cell) + " " + std::to_string(g.population));
+        if (first.empty())
+            first = told;
+        else
+            CHECK(told == first);
+    }
+}
+
+TEST_CASE("chronicle: a watcher's experimental tools are free while open, and opening them changes nothing") {
+    Simulation sim;
+    begin_watched(sim);
+    run_to(sim, society::kDefaultSpeed, 25.0);
+    const std::vector<uint8_t> before = history_of(sim);
+    CHECK(sim.society().rules().pays);
+    CHECK_FALSE(sim.society().rules().edit_stocks);
+    sim.apply(Command::playtest(PlaytestAid::Experiment, true));
+    CHECK(sim.society().free_play());
+    CHECK(sim.society().rules().broad_land);
+    CHECK(sim.society().rules().edit_stocks);
+    CHECK(sim.society().mode == PlayMode::Chronicles);
+    CHECK(sim.max_speed_index() == society::kLastSpeedIndex);
+    CHECK(history_of(sim) == before);
+
+    const std::vector<uint8_t> bytes = sim.save(SaveInfo{});
+    Simulation back;
+    std::string error;
+    REQUIRE_MESSAGE(back.load(bytes.data(), bytes.size(), error), error);
+    CHECK_FALSE(back.society().experimenting);  // opened by hand each time, never carried by a save
+    CHECK(back.society().mode == PlayMode::Chronicles);
+
+    sim.apply(Command::playtest(PlaytestAid::Experiment, false));
+    CHECK(sim.society().rules().pays);
 }
 
 TEST_CASE("chronicle: a record that overflows loses nothing, and survives a save") {

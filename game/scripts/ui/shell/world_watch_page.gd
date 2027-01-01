@@ -23,7 +23,7 @@ func subtitle() -> String:
 func key() -> Array:
 	var years := float(main.state.get("era_years", 0.0))
 	var paused: bool = main.state.get("paused", false)
-	return [int(years / YEARS_A_LOOK), int(society().get("season", 0)) if paused else -1, main.can_shape(),
+	return [int(years / YEARS_A_LOOK), int(society().get("season", 0)) if paused else -1, main.can_shape(), main.experimenting,
 		_peoples().size(), bool(society().get("flame", {}).get("active", false))]
 
 
@@ -43,9 +43,11 @@ func build() -> void:
 	_shaped()
 	_worth_seeing()
 	_the_peoples()
-	if main.can_shape():
+	if main.sandbox_world():
 		_change()
 	_deeper()
+	if main.observing():
+		_experiments()
 
 
 # A Flame still carried in a save from before: until it is over no years can be let pass, so it is never out of reach.
@@ -173,12 +175,29 @@ func _people(p: Dictionary) -> Control:
 	return b
 
 
-# Sandbox: conditions can be changed, and what follows watched.
-func _change() -> void:
-	var box := section("Change its conditions")
+# Apart from watching, and last: the tools that change the world, until it is decided how they belong.
+func _experiments() -> void:
+	if not main.experimenting:
+		var shut := section("Experiments")
+		shut.add_child(small("Tools that change rain, rivers, land and what it holds. They are not part of watching, and how they belong is undecided."))
+		shut.add_child(link_row("Open the experimental tools", "Free. What you do becomes part of this world's history", "", _experiment.bind(true)))
+		return
+	var box := _change("Experiments")
+	box.add_child(small("Open. What you have changed stays changed, and is written in the record."))
+	box.add_child(link_row("Put the tools away", "Back to watching only", "", _experiment.bind(false)))
+
+
+func _experiment(on: bool) -> void:
+	main.set_experimenting(on)
+
+
+# Conditions can be changed, and what follows watched: a Sandbox world, or an open experiment.
+func _change(heading := "Change its conditions") -> VBoxContainer:
+	var box := section(heading)
 	box.add_child(link_row("Weather, water and land", "Rain or drought, a river moved, ranges raised", "", func(): shell.show_powers(true)))
 	box.add_child(link_row("What the land holds", "Forest, ore, fish, wild kinds and village stores", "",
 		func(): shell.open("land", {"group": -1, "direction": main.rig.target})))
+	return box
 
 
 func _deeper() -> void:

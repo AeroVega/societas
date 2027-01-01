@@ -49,6 +49,9 @@ struct Chronicle {
     int held = 0;  // every entry kept, record and archive
     uint64_t dropped = 0;  // let go for good by a full archive
     uint64_t dropped_lasting = 0;  // of those, turning points
+    // Entries written that are neither held nor counted as dropped: a world from before save version 72
+    // let them go with no archive to take them.
+    uint64_t unrecorded = 0;
     int span_entries = 0;  // entries told between the query's years, whatever their weight
     double earliest_years = 0.0;
 };
@@ -61,8 +64,9 @@ bool tells(const RecordEntry &e);
 Chronicle chronicle(const Society &s, const HexGrid &grid, const Query &q);
 // An entry wherever it is kept, or nullptr.
 const RecordEntry *find(const Society &s, int32_t id);
-// What `id` grew from, nearest first, and what grew from it, oldest first.
-std::vector<const RecordEntry *> grew_from(const Society &s, int32_t id, int most);
+// What `id` grew from, nearest first, and what grew from it, oldest first. `missing` is set when the chain
+// names a cause that is no longer kept, which is not the same as naming none.
+std::vector<const RecordEntry *> grew_from(const Society &s, int32_t id, int most, bool *missing = nullptr);
 std::vector<const RecordEntry *> led_to(const Society &s, int32_t id, int most);
 
 }  // namespace digest

@@ -1,5 +1,7 @@
 #include "societas/sim/record_archive.h"
 
+#include <unordered_set>
+
 #include "societas/sim/society.h"
 
 namespace societas {
@@ -15,6 +17,7 @@ bool RecordArchive::lasting(const RecordEntry &e) {
         case RecordKind::Beast:
         case RecordKind::Intervention:
         case RecordKind::River:
+        case RecordKind::Harvest:
         case RecordKind::Ground:     return true;
         // A town reached or a role taken states why; a village joining one does not.
         case RecordKind::Settlement: return !e.cause.empty();
@@ -58,14 +61,30 @@ void RecordArchive::push_lasting(const RecordEntry &entry) {
     lasting_.full.erase(lasting_.full.begin());
 }
 
-void RecordArchive::push(const RecordEntry &entry) {
+void RecordArchive::push(const RecordEntry &entry, const std::vector<RecordEntry> *live) {
     recent_.push(entry);
     if (recent_.full.size() <= kMaxPages) return;
     const std::shared_ptr<const Page> oldest = recent_.full.front();
     recent_.full.erase(recent_.full.begin());
+    // A cause is older than what cites it, so whatever cites one of these is here, in a later page or in
+    // the record.
+    std::unordered_set<int32_t> cited;
+    const auto cites = [&](const RecordEntry &e) {
+        if (e.cause_record >= 0) cited.insert(e.cause_record);
+    };
+    for (const RecordEntry &e : *oldest) cites(e);
+    recent_.for_each(cites);
+    lasting_.for_each(cites);
+    if (live)
+        for (const RecordEntry &e : *live) cites(e);
+    uint64_t kinds = 0;
+    const auto bit = [](const RecordEntry &e) { return uint64_t{1} << static_cast<int>(e.kind); };
+    lasting_.for_each([&](const RecordEntry &e) { kinds |= bit(e); });
     for (const RecordEntry &e : *oldest) {
-        if (lasting(e))
+        if (lasting(e) || !(kinds & bit(e)) || cited.count(e.id)) {
+            kinds |= bit(e);
             push_lasting(e);
+        }
         else
             ++dropped_;
     }

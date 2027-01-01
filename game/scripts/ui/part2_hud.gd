@@ -542,7 +542,7 @@ func panel_title(id: String) -> String:
 func panel_subtitle(id: String) -> String:
 	match id:
 		"powers":
-			return "Everything is free in Sandbox" if main.free_play() else "Choose one, then a place on the map"
+			return ("Everything is free in Sandbox" if main.sandbox_world() else "Experimental: free, anywhere on the planet") if main.free_play() else "Choose one, then a place on the map"
 		"power":
 			if main.weather_target != Vector3.ZERO:
 				return "Time waits while you compare"

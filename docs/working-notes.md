@@ -84,7 +84,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - The game opens as a world that is watched: Mana, Acumen and the powers of Chronicles are behind `Game.settings.management` (off). Most of the flow test turns it on at its start; `_check_watching` plays without it. A tool that takes a power in hand in Chronicles must set it, or `main.set_tool` refuses.
 - To play the real front door from a script outside the project, run `--script <file>` **without** arguments after `--` (any argument starts `automation.gd`, which quits), and pass what it needs in environment variables. Without arguments the game reads the player's own settings: set `Game.save_dir` and `Game.settings_path` to a folder of your own first, turn off each of `Game.DEV_SETTINGS`, and add `--audio-driver Dummy`.
 
-- **A pause is not a still picture.** Once people live on the land, `main.motion_running()` keeps water, smoke, people and animals moving while time stands. Use it for anything that only animates, and `state.paused` for anything that depends on history. Tool runs (any argument after `--`) hold still so captures compare; add `--living-pause` to see the motion.
+- **A pause is a still picture.** `main.motion_running()` is false whenever time is stopped; anything that animates the world asks it, and clocks it by `main.flow_time`, not `TIME` or `Time.get_ticks_msec()`. The camera and interface go on. The slowest speed (a second a second) is the living scene.
 
 ## Changing the simulation
 

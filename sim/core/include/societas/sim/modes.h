@@ -88,7 +88,8 @@ struct ModeRules {
 };
 // `observing`: a Chronicles world watched rather than managed (Society::observing). Its years run at any
 // speed from a second to thirty years a second and may be let pass freely; what things cost and what may be changed stay Chronicles' own.
-ModeRules mode_rules(PlayMode m, bool observing = false);
+// `experimenting`: such a watcher has the environmental tools open, free and anywhere (Society::experimenting).
+ModeRules mode_rules(PlayMode m, bool observing = false, bool experimenting = false);
 
 // --- Resources ---------------------------------------------------------------------------
 

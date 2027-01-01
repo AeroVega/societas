@@ -99,14 +99,16 @@ const RecordEntry *find(const Society &s, int32_t id) {
     return s.archive.find(id);
 }
 
-std::vector<const RecordEntry *> grew_from(const Society &s, int32_t id, int most) {
+std::vector<const RecordEntry *> grew_from(const Society &s, int32_t id, int most, bool *missing) {
     std::vector<const RecordEntry *> out;
+    if (missing) *missing = false;
     const RecordEntry *at = find(s, id);
     while (at && at->cause_record >= 0 && static_cast<int>(out.size()) < most) {
         // A cause is older than what came of it; anything else is a mistake that would go round.
         if (at->cause_record >= at->id) break;
         at = find(s, at->cause_record);
         if (at) out.push_back(at);
+        else if (missing) *missing = true;
     }
     return out;
 }
@@ -129,6 +131,9 @@ Chronicle chronicle(const Society &s, const HexGrid &grid, const Query &q) {
     out.held = static_cast<int>(all.size());
     out.dropped = s.archive.dropped();
     out.dropped_lasting = s.archive.dropped_lasting();
+    const uint64_t accounted = static_cast<uint64_t>(all.size()) + out.dropped;
+    const uint64_t written = static_cast<uint64_t>(std::max<int32_t>(s.next_record, 0));
+    out.unrecorded = written > accounted ? written - accounted : 0;
     std::sort(all.begin(), all.end(), [](const RecordEntry *a, const RecordEntry *b) { return a->id < b->id; });
     if (!all.empty()) out.earliest_years = all.front()->years;
 

@@ -20,6 +20,7 @@ var _chain_from := -1  # sprint 8: an entry shown first with what it traces back
 var _unfolded := {}    # record ids whose detail is on show
 var _filter := 0       # of a watched world's record (FILTERS)
 var _page := 0
+var _span := []        # [from, to] years, while only a stretch of the record is shown
 var _grown_ms := 0     # when a running record was last laid out again
 const HOLD_MS := 4000
 
@@ -48,6 +49,19 @@ func show_chain(record_id: int) -> void:
 # Put away: the next look starts from the whole record.
 func end_chain() -> void:
 	_chain_from = -1
+	_span = []
+
+
+# Opens a watched world's record on the years from `from` to `to`: catching up on a stretch let run.
+func show_span(from: float, to := INF) -> void:
+	_span = [from, to]
+	_chain_from = -1
+	_filter = 0
+	_page = 0
+	if main.ui.shell.panel_open("record"):
+		refresh(true)
+	else:
+		main.ui.shell.open_panel("record")
 
 
 const KIND_COLOURS := {2: Color(0.55, 0.78, 1.0), 3: Color(1.0, 0.68, 0.30), 5: Color(0.80, 0.72, 1.0),
@@ -69,8 +83,8 @@ func refresh(force := false) -> void:
 	var watched: bool = main.observing()
 	# A later page, and a story, keep their place while years are added to the record.
 	var grows := 0 if watched and (_page > 0 or _chain_from >= 0) else int(state.get("society", {}).get("record_key", 0))
-	var key := "%s|%d|%s|%d|%s|%d|%d|%s" % [committed, grows, state.get("species", {}).get("name", ""), _chain_from,
-		watched, _filter, _page, state.get("society", {}).get("follows", PackedInt32Array()) if watched else PackedInt32Array()]
+	var key := "%s|%d|%s|%d|%s|%d|%d|%s|%s|%d" % [committed, grows, state.get("species", {}).get("name", ""), _chain_from,
+		watched, _filter, _page, state.get("society", {}).get("follows", PackedInt32Array()) if watched else PackedInt32Array(), _span, main.runs.size()]
 	if key == _key and not force:
 		return
 	# Years pass while it is read: a watched record is laid out again at most every few seconds, so that
@@ -120,8 +134,12 @@ func _add_chronicle() -> void:
 		b.name = "Filter%d" % i
 		tabs.add_child(b)
 	add_child(tabs)
-	var told: Dictionary = main.sim.get_chronicle({"min_weight": Watching.MATTERS if _filter == 0 else 0.0,
-		"followed_only": _filter == 2, "offset": _page * PAGE, "limit": PAGE})
+	var query := {"min_weight": Watching.MATTERS if _filter == 0 else 0.0, "followed_only": _filter == 2,
+		"offset": _page * PAGE, "limit": PAGE}
+	if not _span.is_empty():
+		query["from_years"] = _span[0]
+		query["to_years"] = _span[1]
+	var told: Dictionary = main.sim.get_chronicle(query)
 	var moments: Array = told.get("moments", [])
 	var total := int(told.get("total_moments", 0))
 	var word := Game.part2_year_word()
@@ -133,8 +151,15 @@ func _add_chronicle() -> void:
 			"entry was" if int(told.get("dropped", 0)) == 1 else "entries were",
 			", the oldest turning points among them" if int(told.get("dropped_lasting", 0)) > 0 else
 				"; wars, new peoples, towns and upheavals are kept"]
+	if int(told.get("unrecorded", 0)) > 0:
+		kept += " %s earlier %s let go before this world kept them, and what %s said is not known." % [
+			Part2Hud.num(int(told.get("unrecorded", 0))), "entry was" if int(told.get("unrecorded", 0)) == 1 else "entries were",
+			"it" if int(told.get("unrecorded", 0)) == 1 else "they"]
 	add_child(ShellPage.small(kept))
-	if moments.is_empty():
+	_add_catch_up(told)
+	if moments.is_empty() and not _span.is_empty():
+		add_child(ShellPage.para("Nothing in these years that %s." % ["changed much", "was written", "touches what you follow"][_filter]))
+	elif moments.is_empty():
 		add_child(ShellPage.para(["Nothing yet has changed much.", "Nothing has happened yet that anyone will remember.",
 			"Nothing is written of the places and peoples you follow. Follow one from its page."][_filter]))
 	for m in moments:
@@ -150,6 +175,40 @@ func _add_chronicle() -> void:
 		add_child(ShellPage.small("Page %d of %d" % [_page + 1, ceili(float(total) / PAGE)]))
 	else:
 		pages.free()
+
+
+# The stretches let run, to read one by itself; or which one is being read.
+func _add_catch_up(told: Dictionary) -> void:
+	var word := Game.part2_year_word()
+	if not _span.is_empty():
+		var to := float(_span[1])
+		var shown := "Since %s %d" % [word, Game.part2_year(float(_span[0]))] if is_inf(to) else \
+			"%ss %d to %d" % [word.capitalize(), Game.part2_year(float(_span[0])), Game.part2_year(to)]
+		var entries := int(told.get("span_entries", 0))
+		add_child(ShellPage.small("%s: %s." % [shown, "nothing written" if entries == 0 else Part2Hud.count(entries, "entry", "entries")]))
+		var all := ShellTheme.button("All years", _show_span_of.bind([]), "QuietButton")
+		all.name = "AllYears"
+		all.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		add_child(all)
+		return
+	if _page > 0 or main.runs.is_empty():
+		return
+	add_child(ShellPage.small("While time ran"))
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 6)
+	for i in range(main.runs.size() - 1, -1, -1):
+		var run: Array = main.runs[i]
+		var b := ShellTheme.button("%ss %d to %d" % [word.capitalize(), Game.part2_year(float(run[0])), Game.part2_year(float(run[1]))],
+			_show_span_of.bind(run), "QuietButton")
+		b.name = "Run%d" % i
+		row.add_child(b)
+	add_child(row)
+
+
+func _show_span_of(span: Array) -> void:
+	_span = span
+	_page = 0
+	refresh(true)
 
 
 func _show_filter(i: int) -> void:
@@ -188,8 +247,14 @@ func _add_story() -> void:
 		add_child(ShellPage.small("What grew from it"))
 		for x in after:
 			_add_entry(x)
-	if before.is_empty() and after.is_empty():
-		add_child(ShellPage.small("The record names nothing it grew from, and nothing that grew from it."))
+	if story.get("cause_missing", false):
+		add_child(ShellPage.small("which grew from" if before.is_empty() else "and further back from"))
+		add_child(ShellPage.small("An earlier event that is no longer kept. It was recorded at the time; what it said has been let go."))
+	elif before.is_empty():
+		add_child(ShellPage.small("No earlier event was recorded as its cause."))
+	if after.is_empty():
+		add_child(ShellPage.small("No kept entry says it grew from this.%s" % (
+			" Some older entries have been let go, so there may have been some." if int(story.get("dropped", 0)) > 0 else "")))
 
 
 # Sprint 8: the chosen entry, then each entry it grew from, oldest last.

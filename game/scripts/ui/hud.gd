@@ -653,7 +653,7 @@ func _fill_help() -> void:
 		["Views and panels", views],
 		["Tools and game", rows.get("Tools", []) + rows.get("Game", [])],
 		["Powers in the age of life" if in_people else "Shaping the planet", (slots if main.can_shape() else []) if in_people else building],
-		["Shaping the planet" if in_people else "Powers in the age of life" if main.managing() else "Changing a Sandbox world", building if in_people else slots],
+		["Shaping the planet" if in_people else "Powers in the age of life" if main.managing() else "Changing the world (experimental)", building if in_people else slots],
 		["The journey through the ages", [
 			[Controls.key("pause"), "Pause or continue"],
 			["%s / %s" % [Controls.key("speed_up"), Controls.key("speed_down")], "Faster (3×), or back to 1×"],
@@ -1364,7 +1364,7 @@ func _show_pace(speed_name: String, wanted: float, achieved: float, paused: bool
 
 
 # What each of the people's speeds is good for, by index (SimCore.society_rules).
-const SPEED_USES := ["as they live it", "a day in a day of play", "a day in a few seconds", "a day a second", "a week a second",
+const SPEED_USES := ["linger: watch a scene while history barely moves", "a day in a day of play", "a day in a few seconds", "a day a second", "a week a second",
 	"watch the seasons turn", "a lifetime in a minute", "generations go by", "a century in ten seconds", "a century in three seconds"]
 
 
@@ -1382,9 +1382,17 @@ func _fill_speed_menu() -> void:
 			said += "  ·  " + SPEED_USES[i]
 		pop.add_radio_check_item(said, i)
 		pop.set_item_checked(pop.get_item_index(i), i == int(_state.get("speed_index", -1)))
+	if locked and not main.managing():
+		pop.add_separator("Events stop time")
+		for i in Game.WATCH_STOPS.size():
+			pop.add_radio_check_item(Game.WATCH_STOPS[i], 200 + i)
+			pop.set_item_checked(pop.get_item_index(200 + i), i == int(Game.settings.get("watch_stops", 0)))
 
 
 func _pick_speed(id: int) -> void:
+	if id >= 200:
+		Game.set_setting("watch_stops", id - 200)
+		return
 	if id == 100:
 		main.toggle_pause()
 		return

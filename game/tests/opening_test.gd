@@ -245,6 +245,11 @@ func _run() -> void:
 	await process_frame
 	_check(curated_ok and int(main.state.get("seed", -1)) == 7 and main.groups().size() >= 3,
 		"the curated world enters Chronicles directly on Seed 7 with living communities")
+	for _i in 300:
+		if int(main.state["society"].get("attention", -1)) == 0:
+			break
+		await process_frame
+	_check(int(main.state["society"].get("attention", -1)) == 0, "and nothing that happens there will stop time")
 	_check(not main.ui.shell.guide.visible and main.ui.shell.showing() == "world",
 		"turning Tutorial off allows immediate unrestricted Chronicles play")
 

@@ -2231,6 +2231,7 @@ Dictionary SimCore::get_chronicle(const Dictionary &query) const {
     out["held"] = c.held;
     out["dropped"] = static_cast<int64_t>(c.dropped);
     out["dropped_lasting"] = static_cast<int64_t>(c.dropped_lasting);
+    out["unrecorded"] = static_cast<int64_t>(c.unrecorded);
     out["span_entries"] = c.span_entries;
     out["earliest_years"] = c.earliest_years;
     PackedInt32Array by_kind;
@@ -2246,10 +2247,13 @@ Dictionary SimCore::get_record_story(int id) const {
     if (!at) return out;
     out["entry"] = record_entry(*at);
     Array before, after;
-    for (const core::RecordEntry *e : core::digest::grew_from(held_->society, id, 6)) before.push_back(record_entry(*e));
+    bool cause_missing = false;
+    for (const core::RecordEntry *e : core::digest::grew_from(held_->society, id, 6, &cause_missing)) before.push_back(record_entry(*e));
     for (const core::RecordEntry *e : core::digest::led_to(held_->society, id, 6)) after.push_back(record_entry(*e));
     out["grew_from"] = before;
     out["led_to"] = after;
+    out["cause_missing"] = cause_missing;
+    out["dropped"] = static_cast<int64_t>(held_->society.archive.dropped());
     return out;
 }
 
@@ -4946,6 +4950,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     playtest["uncapped"] = s.playtest.uncapped;
     playtest["no_stops"] = s.society.news_never_stops;
     playtest["observing"] = s.society.observing;
+    playtest["experimenting"] = s.society.experimenting;
     playtest["run_to_years"] = s.playtest.run_to_years;
     d["playtest"] = playtest;
     Dictionary stop;

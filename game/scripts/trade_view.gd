@@ -683,7 +683,8 @@ func _process(delta: float) -> void:
 	# The lines need the clock only while a new way is forming.
 	var now := Time.get_ticks_msec() / 1000.0
 	if now < _forming_until + 0.5:
-		_lines_mat.set_shader_parameter("now_s", minf(now, _forming_until))
+		# (Stopped, a new way is shown whole.)
+		_lines_mat.set_shader_parameter("now_s", minf(now, _forming_until) if main.motion_running() else _forming_until)
 	main._prof("trade_frame", t0)
 
 

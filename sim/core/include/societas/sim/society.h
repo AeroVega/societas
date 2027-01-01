@@ -1057,7 +1057,10 @@ struct Society {
     PlayMode mode = PlayMode::Unchosen;
     ModesState play;
     bool observing = false;  // watched, not managed (PlaytestAid::Observe): how the view is used, so neither saved nor hashed
-    ModeRules rules() const { return mode_rules(mode, observing); }
+    // A watcher's experimental tools: rain, rivers, land and what it holds, free. Not saved and not hashed;
+    // what is done with them changes the world and is saved like any other act.
+    bool experimenting = false;
+    ModeRules rules() const { return mode_rules(mode, observing, experimenting); }
     bool free_play() const { return !rules().pays; }
     bool can_pay(double cost) const { return free_play() || mana >= cost - 1e-9; }
     double pay(double cost);  // takes the Mana (none in Sandbox); returns what was taken

@@ -5,9 +5,9 @@
 # world itself is like for them, and the ages again, are there to be asked for.
 # Towns and Cities: the same dialog renames what the world named (open_rename):
 # a place, a region, a volcano or a fault, a Great Person (SimCore.rename).
-# Sandbox and Chronicles: naming them is also where the player chooses how to
-# go on (SimCore.choose_mode), once: first who they are and their name, then
-# the two ways to play, side by side.
+# Naming them opens the world in Chronicles (SimCore.choose_mode). Sandbox worlds from before stay
+# Sandbox; its tools are now the experiments a watcher can open (main.gd, set_experimenting). Only the
+# retired management layer still asks which of the two to play.
 class_name NameDialog
 extends Control
 
@@ -33,14 +33,6 @@ const MODES := {
 	CHRONICLES: ["Chronicles", "Follow peoples through their history", ["Mana pays for small changes to the land, Acumen for help to its people", "The game follows each change and shows whether it met its goal",
 		"Time runs at up to a week a second; a change that holds earns 30 years"]],
 }
-# Simulation First: what the same two modes are while the management layer is off (main.gd, managing).
-const WATCHED := {
-	SANDBOX: ["Sandbox", "An experiment: change the conditions", ["The same world and the same peoples, going their own way", "Bring rain or drought, move a river, raise ranges, change what the land holds",
-		"Compare it with the history that Chronicles tells"]],
-	CHRONICLES: ["Chronicles", "Watch their history unfold", ["Go anywhere, from orbit down to a village street", "Follow peoples, places and events, and what each one grew from",
-		"Let time run from a second a second to 30 years a second, or stop it and look"]],
-}
-
 
 func setup(main_node: Node) -> void:
 	main = main_node
@@ -114,6 +106,8 @@ func _who() -> void:
 	_box.add_child(UiTheme.heading("What are they called?"))
 	var current := String(sp.get("name", ""))
 	_name_field(_name if _name != "" else (current if current != "" else suggest_name(int(state.get("seed", 1)))))
+	if not main.managing():
+		_box.add_child(ShellPage.small("Their history goes on by itself, and you watch it in Chronicles. Experimental tools for changing rain, rivers and land are on the World page."))
 	if not state.get("eon", {}).get("chapters", []).is_empty():
 		_foot.add_child(ShellTheme.button("See the ages again", _look_back, "QuietButton"))
 	_ok = ShellTheme.button("Name them", _confirm, "PrimaryButton")
@@ -189,8 +183,6 @@ func _how() -> void:
 	_ok.disabled = true
 	_ok.tooltip_text = "Select Sandbox or Chronicles above to enable this button."
 	_foot.add_child(_ok)
-	if not main.managing():   # watching is the way in; Sandbox stands beside it
-		_pick_mode(CHRONICLES)
 
 
 # The two ways side by side: what each is, and what is different in it.
@@ -199,15 +191,14 @@ func _mode_cards() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	var group := ButtonGroup.new()
-	var modes: Dictionary = MODES if main.managing() else WATCHED
-	for m in [SANDBOX, CHRONICLES] if main.managing() else [CHRONICLES, SANDBOX]:
+	for m in [SANDBOX, CHRONICLES]:
 		var words := VBoxContainer.new()
 		words.add_theme_constant_override("separation", 8)
-		words.add_child(ShellTheme.label(modes[m][0], ShellTheme.TITLE - 3, ShellTheme.GOLD_TITLE, ShellTheme.display()))
-		words.add_child(ShellTheme.label(modes[m][1], ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.medium()))
-		for line in modes[m][2]:
+		words.add_child(ShellTheme.label(MODES[m][0], ShellTheme.TITLE - 3, ShellTheme.GOLD_TITLE, ShellTheme.display()))
+		words.add_child(ShellTheme.label(MODES[m][1], ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.medium()))
+		for line in MODES[m][2]:
 			words.add_child(ShellPage.small(line))
-		var b := ShellTheme.row_button(words, func(): pass, "%s. %s" % [modes[m][0], modes[m][1]])
+		var b := ShellTheme.row_button(words, func(): pass, "%s. %s" % [MODES[m][0], MODES[m][1]])
 		b.name = "Mode%d" % m
 		b.toggle_mode = true
 		b.button_group = group
@@ -228,7 +219,7 @@ func _pick_mode(m: int) -> void:
 	if _ok and not _naming:
 		_ok.disabled = false
 		_ok.tooltip_text = ""
-		_ok.text = ("Play " if main.managing() else "Begin ") + String(MODES[m][0])
+		_ok.text = "Play " + String(MODES[m][0])
 
 
 # Renames one thing: `what` says what it is ("Veikim, a city at a confluence"), `current` is its
@@ -255,6 +246,8 @@ func _confirm() -> void:
 		_close()
 		done.call(_name)
 		return
+	if _mode == 0 and not main.managing():
+		_mode = CHRONICLES
 	if _mode == 0:
 		if _naming:
 			_how()
