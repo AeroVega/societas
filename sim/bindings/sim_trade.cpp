@@ -6,6 +6,7 @@
 #include <cstring>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/mesh.hpp>
@@ -1110,8 +1111,8 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         const double at_sea = core::coast_shore(s.elevation, sea, noise, R, cell_km, d, near).shore_km;
         return lakes ? std::max(at_sea, core::lake_shore(*lakes, noise, d, near).shore_km) : at_sea;
     };
-    auto by_water = [&](int32_t c) {
-        const auto wet = [&](int32_t n) { return s.elevation[static_cast<size_t>(n)] <= sea || core::lake_cell(lakes, n); };
+    auto by_water = [&](int32_t c, bool lakes_alone = false) {
+        const auto wet = [&](int32_t n) { return (!lakes_alone && s.elevation[static_cast<size_t>(n)] <= sea) || core::lake_cell(lakes, n); };
         if (wet(c)) return true;
         for (int e = s.grid->neighbor_begin(c); e < s.grid->neighbor_end(c); ++e)
             if (wet(s.grid->neighbor(e))) return true;
@@ -1141,9 +1142,19 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                 }
             return at;
         };
+        // (once for each district, whatever number of reaches meet there)
+        std::vector<int32_t> met;
+        std::vector<uint8_t> seen(static_cast<size_t>(n_cells), 0);
+        for (const ReachSpec &rs : reaches)
+            for (const int32_t c : {rs.cell, rs.to})
+                if (!std::exchange(seen[static_cast<size_t>(c)], uint8_t{1})) met.push_back(c);
+        std::vector<Vector3> at(static_cast<size_t>(n_cells));
+        core::parallel_for(static_cast<int>(met.size()), core::parallel_threads(), [&](int begin, int end) {
+            for (int k = begin; k < end; ++k) at[static_cast<size_t>(met[static_cast<size_t>(k)])] = node(met[static_cast<size_t>(k)]);
+        }, 64);
         for (ReachSpec &rs : reaches) {
-            rs.from_dir = node(rs.cell);
-            rs.to_dir = node(rs.to);
+            rs.from_dir = at[static_cast<size_t>(rs.cell)];
+            rs.to_dir = at[static_cast<size_t>(rs.to)];
         }
     }
 
@@ -1525,8 +1536,11 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                 // Where the country it is drawn on can carry it, and level with the lake it comes out of.
                 const double leaves_bed = leaves_t > 0.0 || core::lake_cell(lakes, rs.cell) ? core::bed_of_floor_m(from_m) - from_m : 0.0;
                 bed_reaches[static_cast<size_t>(i)].km.reserve(2 * ro.course_segs);
-                const bool wades = lakes && (by_water(rs.cell) || by_water(rs.to));
-                for (size_t k = 0; k < ro.course_segs; ++k)
+                const bool wades = lakes && (by_water(rs.cell, true) || by_water(rs.to, true));
+                for (size_t k = 0; k < ro.course_segs; ++k) {
+                    double lake_m = -1.0;  // the highest it meets in this stretch
+                    if (wades)
+                        for (const float t : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) lake_m = std::max(lake_m, lake_level_m(ro.seg_a[k].lerp(ro.seg_b[k], t)));
                     for (int e = 0; e < 2; ++e) {
                         core::river_beds::Reach &settled = bed_reaches[static_cast<size_t>(i)];
                         const double km = ro.seg_km[k][e];
@@ -1538,11 +1552,10 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                         settled.most_m.push_back(core::bed_of_floor_m(stands + kCountryCarriesM));
                         if (!wades) continue;
                         // A lake on its way that it found no way round: it comes in level with that, if it lies little lower.
-                        double level = -1.0;
-                        if (!ends_in_water || km < land_km - 1.5)
-                            for (const float t : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) level = std::max(level, lake_level_m(ro.seg_a[k].lerp(ro.seg_b[k], t)));
+                        const double level = !ends_in_water || km < land_km - 1.5 ? lake_m : -1.0;
                         settled.least_m.push_back(level >= 0.0 && level <= from_m + 40.0 ? core::bed_of_floor_m(level) : -1.0);
                     }
+                }
                 // Rivers bring the sea their silt; one that has built a delta sends a little out of every arm.
                 auto send_plume = [&](const Vector3 &mouth, const Vector3 &before, double half, double share) {
                     RiverMaskMirror::Plume plume;

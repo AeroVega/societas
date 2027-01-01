@@ -333,9 +333,9 @@ void fragment() {
 		float there = relief_land(relief);
 		if (shape_w < 1.0) {   // the streamed ground's own height, where the two are near enough the same
 			relief.height_m = mix(above, relief.height_m, shape_w);
-			// The chart knows only the broad country. A mountain's side is painted by how steep it really stands,
+			// The chart knows only the broad country. High up, a mountain's side is painted by how steep it really stands,
 			// counted as the chart counts: a face of 30% is as much bare rock here as 43 m in a km there.
-			relief.steep = max(relief.steep, lean / 7.0 * smoothstep(40.0, 130.0, lean) * (1.0 - shape_w));
+			relief.steep = max(relief.steep, lean / 7.0 * smoothstep(40.0, 130.0, lean) * smoothstep(600.0, 1500.0, above) * (1.0 - shape_w));
 			relief.lake_km = mix(v_lake_edge < -14.0 ? -14.0 : v_lake_edge, relief.lake_km, shape_w);
 		}
 		vec3 near_nw = normalize(macro_nw - relief.fine * land * exaggeration * 1e-3);

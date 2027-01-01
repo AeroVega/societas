@@ -85,6 +85,8 @@ The close view costs more because true land hides less: more fields, woods and h
 
 ## What remains, in order
 
+**The first two are done:** see [Mountains at their true height](true-scale-mountains.md).
+
 1. **True mountains.** Give high ground local relief of the real size: ridges and valleys with slopes of 20 to 60% above about 1,500 m, tied to rock, uplift and ice, and none of it in the lowlands. It belongs in `DrawnLand`'s relief, so the simulation's cells and histories stay as they are. The site, road and harbour rules here are the guard for it. Done when a range seen from 10 km reads as a range and the survey still passes.
 2. **Rivers that cross someone else's water.** Most of the rivers that still climb are courses drawn straight through a lake or sea inlet that is not theirs, then up the far bank. The course itself has to go round, in `river_course.cpp`.
 3. **Streets and roads that follow the ground.** Where three roads meet is still chosen without asking the land, and streets ignore gentle slopes.
