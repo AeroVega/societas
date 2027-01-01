@@ -792,6 +792,12 @@ func _process(delta: float) -> void:
 			_update_river_window()
 		return
 	var t0 := Time.get_ticks_usec()
+	if main.flat_map_active():
+		_finish_river_build(false)
+		_finish_farms(false)
+		_finish_territory(false)
+		main._prof("society_frame", t0)
+		return
 	_update_river_window()
 	if main.region_view.low and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
 		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
@@ -1709,11 +1715,20 @@ func _update_trouble_clusters() -> void:
 
 
 func apply_view_settings() -> void:
-	_overlay.visible = visible and Game.settings.show_labels and not main.interface_hidden
-	_traffic.visible = Game.settings.show_routes
+	var flat: bool = main.flat_map_active()
+	var thematic: bool = main.is_thematic()
+	_overlay.visible = visible and Game.settings.show_labels and not main.interface_hidden and not flat
+	_traffic.visible = Game.settings.show_routes and not flat
 	trade.set_routes_visible(Game.settings.show_routes)
 	crossings.set_routes_visible(Game.settings.show_routes)
 	_route_mat.set_shader_parameter("show_routes", Game.settings.show_routes)
+	# Keep 3D thematic globe cartographic: suppress close-up 3D landscape props when a thematic map is shown.
+	if places:
+		places.visible = not thematic
+	if town_activity:
+		town_activity.visible = not thematic
+	if scenery:
+		scenery.visible = not thematic
 	if not Game.settings.show_routes:
 		set_focus({})
 
@@ -2557,8 +2572,23 @@ func rename_target(screen: Vector2) -> Dictionary:
 
 
 func _ground_sight_at(screen: Vector2) -> Dictionary:
+	if _sight_list.is_empty():
+		return {}
+	if main.flat_map_active():
+		var best_i := -1
+		var best_d := 16.0
+		for i in _sight_list.size():
+			var dir: Vector3 = _sight_list[i].get("direction", Vector3.ZERO)
+			var sp: Vector2 = main.flat_map.project(dir)
+			if sp.x < -1e8:
+				continue
+			var d := sp.distance_to(screen)
+			if d < best_d:
+				best_d = d
+				best_i = i
+		return _sight_list[best_i] if best_i >= 0 else {}
 	var cam := get_viewport().get_camera_3d()
-	if cam == null or _sight_list.is_empty() or _sight_points.size() != _sight_list.size():
+	if cam == null or _sight_points.size() != _sight_list.size():
 		return {}
 	var index := SimCore.nearest_point_on_screen(_sight_points, screen, main.rig.view_transform(),
 		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, 16.0)
@@ -3301,6 +3331,25 @@ func _sync_focus_path() -> void:
 
 
 func ruin_at(screen: Vector2) -> Dictionary:
+	if main.flat_map_active():
+		var z: float = main.flat_map.zoom_scale
+		if z < 2.6:
+			return {}
+		var ruins: Array = main.flat_map.overlay.ruins_cache()
+		var best := {}
+		var best_d := 12.0
+		for m in ruins:
+			var sp: Vector2 = main.flat_map.project(m["dir"])
+			if sp.x < -1e8:
+				continue
+			var d := sp.distance_to(screen)
+			if d < best_d:
+				best_d = d
+				best = m["raw"]
+		if best.is_empty():
+			return {}
+		var sh := _flat_settlement_at(screen, best_d)
+		return best if sh.is_empty() else {}
 	var cam := get_viewport().get_camera_3d()
 	var close: bool = main.region_view.close
 	# Close up the ruins are where PlacesView drew them; from afar, where their rings are.
@@ -3316,9 +3365,39 @@ func ruin_at(screen: Vector2) -> Dictionary:
 	return marks[index] if _nearest_settlement(cam, screen, distance).is_empty() else {}
 
 
+func _flat_settlement_at(screen: Vector2, max_px := 15.0) -> Dictionary:
+	if main == null or main.flat_map == null or main.flat_map.overlay == null:
+		return {}
+	var z: float = main.flat_map.zoom_scale
+	var selected_id: int = main.ui.shell.place_shown() if (main.ui != null and main.ui.shell != null) else -1
+	var best_id := -1
+	var best_d := max_px
+	for s in main.flat_map.overlay.settlements_cache():
+		var cell := int(s["cell"])
+		var id := int(s["id"])
+		if id != selected_id:
+			if z < 2.2 and cell < 3:
+				continue
+			if z < 5.5 and cell < 2:
+				continue
+			if z < 11.0 and cell in [0, 7]:
+				continue
+		var sp: Vector2 = main.flat_map.project(s["dir"])
+		if sp.x < -1e8:
+			continue
+		var reach := maxf(max_px, 16.0 if cell >= 4 else (13.0 if cell == 3 else 10.0))
+		var d := sp.distance_to(screen)
+		if d <= reach and d < best_d:
+			best_d = d
+			best_id = id
+	return {"id": best_id, "dist": best_d} if best_id >= 0 else {}
+
+
 # The settlement under the pointer: within a few pixels of its place, or of its map symbol's own
 # size while the symbol shows (a city's wide mark is as easy to point at as a farm's dot).
 func _settlement_at(cam: Camera3D, screen: Vector2, close: bool) -> Dictionary:
+	if main.flat_map_active():
+		return _flat_settlement_at(screen)
 	if close and places and main.rig.dist * _planet_km() < 1.0:
 		for id in places.camp_sites:
 			var dir: Vector3 = places.camp_sites[id].dir
@@ -3355,43 +3434,49 @@ func _nearest_settlement(cam: Camera3D, screen: Vector2, distance: float) -> Dic
 
 
 func _pointed_at(screen: Vector2) -> Dictionary:
-	if not visible:
+	var flat: bool = main.flat_map_active()
+	if not visible and not flat:
 		return {}
 	var cam := get_viewport().get_camera_3d()
-	if cam == null:
+	if cam == null and not flat:
 		return {}
-	for c in _cluster_badges:
-		var button: Button = c["button"]
-		if button.is_visible_in_tree() and Rect2(button.position, button.size).has_point(screen):
-			return c["info"]
-	for badge in _trouble_badges.values():
-		var button: Button = badge["button"]
-		if button.is_visible_in_tree() and Rect2(button.position, button.size).has_point(screen):
-			return badge["info"]
+	if not flat:
+		for c in _cluster_badges:
+			var button: Button = c["button"]
+			if button.is_visible_in_tree() and Rect2(button.position, button.size).has_point(screen):
+				return c["info"]
+		for badge in _trouble_badges.values():
+			var button: Button = badge["button"]
+			if button.is_visible_in_tree() and Rect2(button.position, button.size).has_point(screen):
+				return badge["info"]
 	var so: Dictionary = main.state.get("society", {})
 	var names := {}
 	for q in so.get("peoples", []):
 		names[int(q["id"])] = String(q["name"])  # "the Vaikaitan": inside a line
-	for pin in _pins:
-		var b: Control = pin["button"]
-		if b.is_visible_in_tree() and Rect2(b.position, b.size).has_point(screen):
-			return {"icon": pin["icon"], "colour": pin["colour"], "title": pin["title"], "lines": [pin["text"], "Click: the record"]}
-	for badges in [_war_badges, _drift, _deposit_badges, _pass_badges]:
-		for d in badges:
-			var db: Control = d["badge"]
-			if db.is_visible_in_tree() and Rect2(db.position, db.size).grow(4.0).has_point(screen):
-				return d["info"]
-	for v in _voice_labels:
-		var mark: Control = v["label"]
-		if mark.is_visible_in_tree() and Rect2(mark.position, mark.size).grow(4.0).has_point(screen):
-			return {"people": v["people"], "icon": "voices", "title": "“%s”" % v["text"], "lines": ["— " + String(v["by"])]}
-	var close: bool = main.region_view.close
-	var site := ruin_at(screen)
-	if not site.is_empty():
-		var tip_lines := ruin_lines(site)
-		tip_lines.append("Click to read its history")
-		return {"icon": "raid" if bool(site.get("burned", false)) else "village", "colour": UiTheme.MUTED,
-			"title": ruin_title(site), "lines": tip_lines, "ruin_dir": site.get("direction", Vector3.ZERO)}
+	if not flat:
+		for pin in _pins:
+			var b: Control = pin["button"]
+			if b.is_visible_in_tree() and Rect2(b.position, b.size).has_point(screen):
+				return {"icon": pin["icon"], "colour": pin["colour"], "title": pin["title"], "lines": [pin["text"], "Click: the record"]}
+		for badges in [_war_badges, _drift, _deposit_badges, _pass_badges]:
+			for d in badges:
+				var db: Control = d["badge"]
+				if db.is_visible_in_tree() and Rect2(db.position, db.size).grow(4.0).has_point(screen):
+					return d["info"]
+		for v in _voice_labels:
+			var mark: Control = v["label"]
+			if mark.is_visible_in_tree() and Rect2(mark.position, mark.size).grow(4.0).has_point(screen):
+				return {"people": v["people"], "icon": "voices", "title": "“%s”" % v["text"], "lines": ["— " + String(v["by"])]}
+	var close: bool = (not flat) and main.region_view.close
+	# On the 2D flat thematic map, living settlements take priority over adjacent abandoned ruins
+	# so understated ruins never steal hover/click from a living village or city right beside them.
+	if not flat:
+		var site := ruin_at(screen)
+		if not site.is_empty():
+			var tip_lines := ruin_lines(site)
+			tip_lines.append("Click to read its history")
+			return {"icon": "raid" if bool(site.get("burned", false)) else "village", "colour": UiTheme.MUTED,
+				"title": ruin_title(site), "lines": tip_lines, "ruin_dir": site.get("direction", Vector3.ZERO)}
 	# The nearest settlement within reach of the pointer.
 	var hit := _settlement_at(cam, screen, close)
 	if not hit.is_empty():
@@ -3447,24 +3532,59 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		return {"site": village_site(g), "group": int(g["id"]), "people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": ("%s, %s %s of %s" % [place_name, "an" if kind.to_lower().begins_with("a") else "a", kind.to_lower(), people_name]) if place_name != ""
 				else Game.sentence(String(g.get("place", ""))), "lines": lines}
+	if flat:
+		var site := ruin_at(screen)
+		if not site.is_empty():
+			var tip_lines := ruin_lines(site)
+			tip_lines.append("Click to read its history")
+			return {"icon": "raid" if bool(site.get("burned", false)) else "village", "colour": UiTheme.MUTED,
+				"title": ruin_title(site), "lines": tip_lines, "ruin_dir": site.get("direction", Vector3.ZERO)}
 	if Game.settings.show_routes:
-		# Sprint 11: a trade route under the pointer.
-		var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
-		if not trade_tip.is_empty():
-			return trade_tip
-		# A route under the pointer.
-		for r in _route_lines:
-			var pts: PackedVector3Array = r["points"]
-			var prev := Vector2(-1e9, -1e9)
-			for k in pts.size():
-				var p := _screen_point(cam, pts[k])
-				if p.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, p).distance_to(screen) < 7.0:
-					var tip := _route_info(r.get("contact", {}), names)
-					if not tip.is_empty():
-						var hot: Color = tip.get("colour", FOCUS_COLOUR)
-						tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92)}
-					return tip
-				prev = p
+		if flat:
+			for r in main.flat_map.overlay.routes_cache():
+				var pts: PackedVector3Array = r["points"]
+				for seg in MapProjection.split_polyline(pts, main.flat_map.center_lon):
+					for k in seg.size() - 1:
+						var p0: Vector2 = main.flat_map.map_to_screen(seg[k])
+						var p1: Vector2 = main.flat_map.map_to_screen(seg[k + 1])
+						if Geometry2D.get_closest_point_to_segment(screen, p0, p1).distance_to(screen) < 7.0:
+							var tip := _route_info(r.get("contact", {}), names)
+							if not tip.is_empty():
+								var hot: Color = tip.get("colour", FOCUS_COLOUR)
+								tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92)}
+							return tip
+			for tr in main.flat_map.overlay.trade_paths_cache().slice(0, 64):
+				var pts: PackedVector3Array = tr["points"]
+				for seg in MapProjection.split_polyline(pts, main.flat_map.center_lon):
+					for k in seg.size() - 1:
+						var p0: Vector2 = main.flat_map.map_to_screen(seg[k])
+						var p1: Vector2 = main.flat_map.map_to_screen(seg[k + 1])
+						if Geometry2D.get_closest_point_to_segment(screen, p0, p1).distance_to(screen) < 7.0:
+							var ga: Dictionary = main.sim.get_group(int(tr["from"]))
+							var gb: Dictionary = main.sim.get_group(int(tr["to"]))
+							var na := GameShell.name_of(ga)
+							var nb := GameShell.name_of(gb)
+							return {"icon": "trade", "colour": tr["colour"], "title": "%s – %s" % [na, nb],
+								"lines": ["Trade route · click to inspect"], "pair_a": int(tr["from"]), "pair_b": int(tr["to"]),
+								"pair_points": pts, "focus": {"path": pts, "colour": Color((tr["colour"] as Color).lerp(Color.WHITE, 0.35), 0.92)}}
+		else:
+			# Sprint 11: a trade route under the pointer.
+			var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
+			if not trade_tip.is_empty():
+				return trade_tip
+			# A route under the pointer.
+			for r in _route_lines:
+				var pts: PackedVector3Array = r["points"]
+				var prev := Vector2(-1e9, -1e9)
+				for k in pts.size():
+					var p := _screen_point(cam, pts[k])
+					if p.x > -1e8 and prev.x > -1e8 and Geometry2D.get_closest_point_to_segment(screen, prev, p).distance_to(screen) < 7.0:
+						var tip := _route_info(r.get("contact", {}), names)
+						if not tip.is_empty():
+							var hot: Color = tip.get("colour", FOCUS_COLOUR)
+							tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92)}
+						return tip
+					prev = p
 	# Towns and Cities: a volcano, or a fault that broke, by its name.
 	var sight := _ground_sight_at(screen)
 	if not sight.is_empty():

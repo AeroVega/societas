@@ -59,6 +59,7 @@ const _TOOL_OPTIONS := [
 const _VIEWS := [
 	["map_view_next", "Views and panels", "Next map view", ["V"], []],
 	["map_view_prev", "Views and panels", "Previous map view", ["Shift+V"], []],
+	["toggle_map_projection", "Views and panels", "Switch thematic map between flat 2D map and 3D globe", ["C"], []],
 ]
 const _PANELS := [
 	["toggle_sun", "Views and panels", "Show or hide the sun", ["Shift+S"], []],

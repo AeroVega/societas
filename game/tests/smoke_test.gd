@@ -176,6 +176,7 @@ func _initialize() -> void:
 	_check_terrain_sea_level_alignment()
 	_check_observation()
 	_check_historical_atlas()
+	_check_cartography_projection()
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -983,3 +984,58 @@ func _check_historical_atlas() -> void:
 				keys_stable = false
 				break
 	_check(keys_stable, "ruin stable identity survives save/load round trip identically")
+
+
+func _check_cartography_projection() -> void:
+	var mp: GDScript = load("res://scripts/map_projection.gd")
+	# 1. Equal Earth forward <-> inverse round-trip across latitudes, poles, and antimeridian shifts.
+	var worst_rad := 0.0
+	for center_deg in [-179.0, -90.0, 0.0, 90.0, 180.0]:
+		var clon := deg_to_rad(center_deg)
+		for lat_deg in [-89.5, -75.0, -45.0, 0.0, 35.5, 75.0, 89.5]:
+			for lon_deg in [-179.5, -120.0, -10.0, 0.0, 45.0, 179.5]:
+				var lat := deg_to_rad(lat_deg)
+				var lon := deg_to_rad(lon_deg)
+				var d0: Vector3 = mp.lat_lon_to_dir(lat, lon)
+				var xy: Vector2 = mp.forward_dir(d0, clon)
+				var inv: Dictionary = mp.inverse_xy(xy, clon)
+				if not bool(inv["valid"]):
+					worst_rad = 999.0
+					continue
+				worst_rad = maxf(worst_rad, d0.angle_to(inv["dir"]))
+	_check(worst_rad < 1e-5, "Equal Earth forward/inverse round-trips accurately across seams and poles (worst %.6f rad)" % worst_rad)
+
+	# 2. Exact poles stay finite with positive horizontal derivative (zero singularity).
+	var np: Vector2 = mp.forward_lat_lon(PI * 0.5, 0.0, 0.0)
+	var sp: Vector2 = mp.forward_lat_lon(-PI * 0.5, 0.0, 0.0)
+	_check(is_finite(np.y) and is_finite(sp.y) and absf(np.y - mp.Y_MAX) < 1e-6 and absf(sp.y + mp.Y_MAX) < 1e-6
+		and mp.dx_dlon_at_y(mp.Y_MAX) > 0.4 and mp.dx_dlon_at_y(-mp.Y_MAX) > 0.4,
+		"Equal Earth poles have finite bounds and positive horizontal derivative")
+
+	# 3. Points outside the curved oval or past +-90 deg reject cleanly.
+	var out_pole: Dictionary = mp.inverse_xy(Vector2(0.0, mp.Y_MAX + 0.05), 0.0)
+	var out_corner: Dictionary = mp.inverse_xy(Vector2(mp.X_MAX * 0.9, mp.Y_MAX * 0.9), 0.0)
+	_check(not bool(out_pole["valid"]) and not bool(out_corner["valid"]),
+		"Equal Earth inverse rejects points outside the polar and curved oval boundaries")
+
+	# 4. Seam-splitting cleanly splits a polyline crossing center_lon +- 180 deg with no full-width streak.
+	var cross_dirs := PackedVector3Array([
+		mp.lat_lon_to_dir(deg_to_rad(20.0), deg_to_rad(170.0)),
+		mp.lat_lon_to_dir(deg_to_rad(22.0), deg_to_rad(-170.0)),
+	])
+	var segs: Array = mp.split_polyline(cross_dirs, 0.0)
+	var max_dx := 0.0
+	for seg in segs:
+		for i in (seg as PackedVector2Array).size() - 1:
+			max_dx = maxf(max_dx, absf(seg[i + 1].x - seg[i].x))
+	_check(segs.size() == 2 and max_dx < 1.0,
+		"Equal Earth seam splitter breaks antimeridian crossings cleanly into edge-clipped segments")
+
+	# 5. 3D dist <-> 2D scale round-trip correspondence.
+	var worst_d := 0.0
+	for d in [0.08, 0.12, 0.16, 0.35, 0.75, 1.5]:
+		var s: float = mp.dist_to_scale(d)
+		var back: float = mp.scale_to_dist(s)
+		worst_d = maxf(worst_d, absf(back - d))
+	_check(worst_d < 1e-4 and is_equal_approx(mp.dist_to_scale(2.2), 1.0),
+		"3D globe distance and 2D Equal Earth scale round-trip accurately (worst %.6f)" % worst_d)

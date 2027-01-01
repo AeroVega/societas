@@ -1404,6 +1404,8 @@ func _age_of_life() -> void:
 	await _check_playtest_tools()
 	_timing_start("Part 2: watching")
 	await _check_watching(hud)
+	_timing_start("Part 2: cartography and zoom policy")
+	await _check_cartography()
 	_timing_start("Part 2: beasts and return to worldbuilding")
 	await _check_beasts()
 	# Back to the designed world, to begin again.
@@ -2213,6 +2215,189 @@ func _check_watching(hud: Part2Hud) -> void:
 	_check(int(main.state["max_speed_index"]) == 4 and (shell._mana.get_parent() as Control).is_visible_in_tree() and shell._powers.is_visible_in_tree() and not shell._scales.is_visible_in_tree()
 		and float(main.state.society.mana) >= held, "with the setting on, the earlier design is back with its Mana")
 	hud.close_readings()
+	shell.close()
+
+
+# Cartography, 2D flat thematic projection, thematic zoom policy, picking, Atlas and save/reopen.
+func _check_cartography() -> void:
+	var shell: GameShell = main.ui.shell
+	var rig: CameraRig = main.rig
+	var flat: FlatMapView = main.flat_map
+	var root_win := main.get_window()
+	var old_win_size := root_win.size
+	root_win.size = Vector2i(1280, 720)
+	var saved_proj := String(Game.settings.get("thematic_projection", "flat"))
+	var saved_limit := float(Game.settings.get("thematic_min_dist", CameraRig.THEMATIC_MIN_DIST))
+	var saved_mgmt := bool(Game.settings.get("management", false))
+	Game.set_setting("management", false)
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	main.set_overlay(0)
+	await tree.process_frame
+	await tree.process_frame
+
+	# 1. True colour allows full orbit-to-street close zoom.
+	var groups: Array = main.groups()
+	_check(not groups.is_empty(), "cartography check has settlements")
+	var lead: Dictionary = groups[0]
+	for g in groups:
+		if float(g["population"]) > float(lead["population"]):
+			lead = g
+	var lead_dir: Vector3 = (lead["direction"] as Vector3).normalized()
+	rig.frame(lead_dir, 0.0005, 0.0)
+	await tree.process_frame
+	await tree.process_frame
+	_check(rig.dist < 0.002 and not main.flat_map_active() and main.world_root.visible,
+		"True colour permits close-up ground exploration (dist=%.5f)" % rig.dist)
+
+	# 2. Entering a thematic layer from close-up opens 2D Equal Earth map and enforces regional zoom floor.
+	main.set_thematic_projection("flat")
+	main.set_overlay(Globe.SOCIETY + 1)  # Peoples
+	await _wait_for(func(): return flat._lookup_cells != null and main._society_task < 0, 15.0)
+	for _i in 3:
+		await tree.process_frame
+	_check(main.flat_map_active() and not main.world_root.visible and not main.ui.continent_map.visible,
+		"entering a thematic layer activates 2D flat map and suspends 3D globe + redundant continent inset")
+	_check(main.view_dist() >= rig.thematic_min_dist * 0.98 and flat.zoom_scale <= flat.max_scale() * 1.001,
+		"2D thematic map enforces regional zoom floor (dist=%.3f >= %.3f)" % [main.view_dist(), rig.thematic_min_dist])
+	var focal_err_2d: float = main.view_target_dir().angle_to(lead_dir)
+	_check(focal_err_2d < 0.03, "entering 2D thematic map preserves focal location (err=%.4f rad)" % focal_err_2d)
+
+	# Attempting to scroll past the thematic floor in 2D stays clamped.
+	var blocked_2d: bool = not flat.zoom(5.0, main.get_viewport().get_visible_rect().size * 0.5)
+	_check(blocked_2d and flat._scale_goal <= flat.max_scale() * 1.001,
+		"2D thematic zoom stops cleanly at the regional floor")
+
+	# 3. Seamless 2D <-> 3D globe switching preserves focal location & scale, and enforces 3D thematic floor.
+	main.toggle_map_projection()
+	for _i in 3:
+		await tree.process_frame
+	_check(not main.flat_map_active() and main.world_root.visible and main.is_thematic(),
+		"C switches smoothly from 2D flat map to 3D thematic globe")
+	_check(rig.target.angle_to(lead_dir) < 0.03 and rig.dist >= rig.thematic_min_dist * 0.98,
+		"3D thematic globe preserves focal location and enforces regional zoom floor")
+	_check(not main.society_view.places.visible and not main.society_view.scenery.visible,
+		"3D thematic globe suppresses close-up 3D landscape props")
+	rig.zoom(12.0, lead_dir)
+	for _i in 6:
+		await tree.process_frame
+	_check(rig._target_dist >= rig.thematic_min_dist * 0.99 and is_equal_approx(rig._lens_goal, 1.0)
+		and rig.tilt >= CameraRig.THEMATIC_MIN_TILT - 0.02,
+		"3D thematic globe blocks zooming past floor, disables lens zoom, and holds cartographic tilt")
+
+	# 4. Switch back to 2D flat map: picking alignment, tooltips, seams, poles, Atlas scrub, and resize.
+	main.toggle_map_projection()
+	for _i in 3:
+		await tree.process_frame
+	_check(main.flat_map_active() and main.view_target_dir().angle_to(lead_dir) < 0.03,
+		"switching back to 2D flat map preserves focal location")
+
+	# Picking alignment & tooltip on the framed settlement in 2D flat map.
+	flat.frame(lead_dir, rig.thematic_min_dist)
+	await tree.process_frame
+	await tree.process_frame
+	var sp: Vector2 = flat.project(lead_dir)
+	var picked: Vector3 = main.pick(sp)
+	_check(picked != Vector3.ZERO and picked.angle_to(lead_dir) < 1e-3,
+		"2D flat map screen->sphere picking aligns with projected settlement (err=%.5f rad)" % picked.angle_to(lead_dir))
+	var tip: Dictionary = main.society_view.hover_info(sp)
+	_check(int(tip.get("group", -1)) == int(lead["id"]),
+		"2D flat map hover tooltip resolves the projected settlement")
+	main._select_at(sp)
+	await tree.process_frame
+	await tree.process_frame
+	_check(shell.showing() == "place" and shell.place_shown() == int(lead["id"]),
+		"clicking a settlement on the 2D flat map opens its Place page")
+
+	# Historical Atlas + timeline scrub directly on the 2D flat map.
+	main.toggle_atlas()
+	await tree.process_frame
+	await tree.process_frame
+	var era_before: float = float(main.state.get("era_years", 0.0))
+	_check(shell.showing() == "atlas" and main.society_view.atlas_overlay.is_active(),
+		"Historical Atlas opens and activates overlay over the 2D flat map")
+	if shell._page != null and shell._page.has_method("_set_scrub_year"):
+		shell._page._set_scrub_year(1)
+		await tree.process_frame
+		await tree.process_frame
+	_check(is_equal_approx(float(main.state.get("era_years", 0.0)), era_before),
+		"scrubbing Historical Atlas over 2D flat map leaves simulation time untouched")
+	main.toggle_atlas()
+	await tree.process_frame
+	await tree.process_frame
+
+	# Antimeridian seam wrap & polar clamping in 2D flat map.
+	var seam_dir := MapProjection.lat_lon_to_dir(deg_to_rad(15.0), deg_to_rad(178.0))
+	flat.frame(seam_dir, 0.35)
+	await tree.process_frame
+	flat.drag(Vector2(-120.0, 0.0))
+	_check(is_finite(flat.center_lon) and flat.center_lon < 0.0 and flat.center_lon > -PI,
+		"2D flat map pans seamlessly across the +-180 deg antimeridian seam (lon=%.1f deg)" % rad_to_deg(flat.center_lon))
+	var pole_dir := MapProjection.lat_lon_to_dir(deg_to_rad(88.0), 0.0)
+	flat.frame(pole_dir, 0.20)
+	flat.drag(Vector2(0.0, 400.0))
+	_check(is_finite(flat.view_y) and flat.view_y <= MapProjection.Y_MAX + 1e-6,
+		"2D flat map clamps cleanly at the north pole")
+	_check(main.pick(Vector2(flat.map_origin_px.x, 2.0)) == Vector3.ZERO,
+		"picking outside the Equal Earth polar boundary returns ZERO")
+
+	# Settable thematic zoom limit updates both 3D rig and 2D ceiling in lockstep.
+	rig.set_thematic_min_dist(0.08)
+	var s_close := flat.max_scale()
+	rig.set_thematic_min_dist(0.19)
+	var s_broad := flat.max_scale()
+	_check(s_close > s_broad and flat.zoom_scale <= s_broad + 1e-4,
+		"settable thematic zoom limit updates 2D ceiling cleanly (%.1f -> %.1f)" % [s_close, s_broad])
+	rig.set_thematic_min_dist(CameraRig.THEMATIC_MIN_DIST)
+
+	# Viewport resize preserves focal coordinates & picking.
+	flat.frame(lead_dir, 0.20)
+	await tree.process_frame
+	root_win.size = Vector2i(1600, 900)
+	await tree.process_frame
+	await tree.process_frame
+	var sp_resized := flat.project(lead_dir)
+	_check(main.pick(sp_resized).angle_to(lead_dir) < 1e-3,
+		"2D flat map picking stays aligned after viewport resize")
+	root_win.size = Vector2i(1280, 720)
+	await tree.process_frame
+	await tree.process_frame
+
+	# 5. Layer comparison and returning to True colour restores full zoom range (including via Place button).
+	main.set_overlay(Globe.OVERLAYS.find("Temperature"))
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.globe.overlay == 1 and main.flat_map_active(), "climate thematic layers render in 2D flat map")
+	shell.go_scale(2)  # Place button explicitly exits thematic mode to True colour
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.globe.overlay == 0 and not main.flat_map_active() and main.world_root.visible
+		and main.society_view.places.visible,
+		"descending to Place exits thematic mode cleanly to True colour")
+	rig.frame(lead_dir, 0.0005, 0.0)
+	await tree.process_frame
+	await tree.process_frame
+	_check(rig.dist < 0.002, "full orbit-to-street close zoom is restored in True colour")
+
+	# 6. Save while in 2D thematic mode & reopen keeps world valid and preserves projection setting.
+	main.set_overlay(Globe.SOCIETY + 1)
+	await tree.process_frame
+	await tree.process_frame
+	var carto_slot := "carto_reopen_check"
+	main.save_to_slot(carto_slot)
+	var saves_before := int(main.state.get("saves_done", 0))
+	await _wait_for(func(): return int(main.state.get("saves_done", 0)) > saves_before, 15.0)
+	main.load_slot(Game.slot_id(carto_slot), true)
+	await _wait_for(func(): return main.planet_shown(), 20.0)
+	_check(main.globe.overlay == 0 and not main.flat_map_active() and main.thematic_projection() == "flat",
+		"reopening a save written in 2D thematic mode restores True colour and retains projection setting")
+	DirAccess.remove_absolute(Game.slot_absolute_path(Game.slot_id(carto_slot)))
+
+	root_win.size = old_win_size
+	Game.set_setting("thematic_projection", saved_proj)
+	Game.set_setting("thematic_min_dist", saved_limit)
+	Game.set_setting("management", saved_mgmt)
+	main.set_overlay(0)
 	shell.close()
 
 

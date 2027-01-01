@@ -212,6 +212,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `RenderingServer.directional_soft_shadow_filter_set_quality` drops every built pipeline, even for an unchanged value.
 - A material with `ALPHA_ANTIALIASING_EDGE` is drawn after the air pass and ignores haze.
 - In a canvas shader, `COLOR` already holds the texture.
+- In Godot's `canvas_item` shaders (`flat_map.gdshader`), `fragment()` cannot use early `return` (use `if/else`), and `COLOR` writes sRGB directly while `globe_common.gdshaderinc` outputs linear-space colours (including `: source_color` uniforms): apply `to_srgb` so 2D flat maps match the 3D globe and legend ramps.
 - Close-up models and terrain are drawn about an anchor. Code that reads their buffers must add the node's position or the chunk's centre.
 - On wide terrain tiles, the height in `CUSTOM0.w` only places the waterline. Displace from the mesh vertex.
 - A value blended from a tile vertex's three cells draws its edge as a zigzag along the 30 km cells. Take water values from the water cells only, or land snow lies on the sea. A zigzag fixed in world scale points at cells; one that goes away up close points at the tile's vertex spacing.

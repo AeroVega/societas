@@ -72,6 +72,10 @@ var settings := {
 	"show_clouds": true,
 	"show_labels": true,
 	"show_routes": true,
+	# Cartography: flat 2D Equal Earth ("flat") or 3D globe ("globe") for thematic layers,
+	# and minimum thematic camera distance in planet radii (only True colour zooms to street level).
+	"thematic_projection": "flat",
+	"thematic_min_dist": CameraRig.THEMATIC_MIN_DIST,
 	# Part 2 (sprint 6, News That Scales): scaled by default, with per-kind overrides.
 	"attention": ATTENTION_DEFAULT,
 	# Simulation First (January 1, 2027): the world is watched. On, this brings back the management layer that
@@ -279,6 +283,10 @@ func load_settings() -> void:
 	settings.minimaps_shown = bool(cfg.get_value("interface", "minimaps_shown", settings.minimaps_shown))
 	for key in VIEW_SETTINGS:
 		settings[key] = bool(cfg.get_value("view", key, settings[key]))
+	var proj := String(cfg.get_value("view", "thematic_projection", settings.thematic_projection))
+	settings.thematic_projection = proj if proj in ["flat", "globe"] else "flat"
+	settings.thematic_min_dist = clampf(float(cfg.get_value("view", "thematic_min_dist", settings.thematic_min_dist)),
+		CameraRig.THEMATIC_MIN_FLOOR, CameraRig.THEMATIC_MIN_CEIL)
 	var attention := int(cfg.get_value("game", "attention", ATTENTION_DEFAULT))
 	settings.attention = attention if (attention >= 0 and attention <= 3) else ATTENTION_DEFAULT
 	settings.management = bool(cfg.get_value("game", "management", settings.management))
@@ -327,6 +335,8 @@ func save_settings() -> void:
 	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)
 	for key in VIEW_SETTINGS:
 		cfg.set_value("view", key, settings[key])
+	cfg.set_value("view", "thematic_projection", settings.thematic_projection)
+	cfg.set_value("view", "thematic_min_dist", settings.thematic_min_dist)
 	cfg.set_value("game", "attention", settings.attention)
 	cfg.set_value("game", "news_overrides", settings.news_overrides)
 	cfg.set_value("game", "management", settings.management)
