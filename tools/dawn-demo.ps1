@@ -28,7 +28,7 @@ if (-not $World -and $Seed -lt 0) {
     foreach ($w in $worlds) { "{0,-10} seed {1,-4} year {2,-4} {3}" -f $w.name, $w.seed, $w.year, $w.look_for }
     exit 0
 }
-if ($Seed -ge 0 -and $Seed -ge 2001 -and $Seed -le 2012) { throw "seeds 2001 to 2012 are kept for the confirmation campaign" }
+if ($Seed -ge 0 -and $Seed -ge 2001 -and $Seed -le 2012) { throw "seeds 2001 to 2012 were the confirmation's, run once: they are not made again" }
 $model = if ($Phase7) { "all" } else { "refined" }
 if ($World) {
     $w = $worlds | Where-Object { $_.name -eq $World }

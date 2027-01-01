@@ -15,6 +15,9 @@ SAY = {"control": "The game now", "all": "Phase 7's model", "refined": "Refined 
 PANEL = {"confirm": "Confirmation: twelve seeds nobody had seen", "refined-wide": "Wide panel: the 24 seeds Phase 7 was tested on", "refined-dev": "The six seeds it was made on"}
 FOODS = (("fish", "Fish"), ("wild", "Hunted and gathered"), ("herd", "Herds"), ("grain", "Fields and gardens"))
 COLOURS = ("t2", "t3", "t1", "t5")
+# Tables of sentences from the sprint document wrap; the report's own keep their second column on one line.
+NAMES = {k: n.replace("km3", "km³") for k, n in audit.SETTINGS}
+WORDS = ".words td{white-space:normal!important;vertical-align:top;min-width:180px}"
 HOMES = {1: "on the move", 2: "in a camp", 3: "in a village"}
 MEASURES = (("Regions lived in before grain", "before_grain", ""), ("Regions held, year 200", "held_200", ""), ("Regions held, year 500", "held_500", ""),
             ("Year half of all food is grain", "grain_year", ""), ("People, year 200", "people_200", ""), ("People, year 500", "people_500", ""),
@@ -28,6 +31,10 @@ MEASURES = (("Regions lived in before grain", "before_grain", ""), ("Regions hel
 def food(row):
     total = sum(row[k] for k, _ in FOODS)
     return {k: row[k] / total for k, _ in FOODS} if total else {}
+
+
+def whole(v):
+    return None if v is None else round(v)
 
 
 def stacks(rows):
@@ -75,12 +82,12 @@ def matched(panels, before):
 
 
 def geography(d):
-    names = dict(audit.SETTINGS)
+    names = NAMES
     out = ["<h2>What they lived from, against where they lived</h2>",
            '<p class="soft">The food communities brought in over a year, by weight of need, on the six development seeds together. A community is placed by the water in its own cell '
            "(28 km across), then by what grows there. It also works the cells beside it, so inland people may fish a neighbouring river.</p>"]
     rows = []
-    for k, n in audit.SETTINGS:
+    for k, n in NAMES.items():
         for arm in audit.ARMS:
             row = d["runs"][arm]["geography"].get(k, {}).get("200")
             if row:
@@ -95,8 +102,8 @@ def geography(d):
 
 
 def seasons(d):
-    names, rows = dict(audit.SETTINGS), []
-    for k, n in audit.SETTINGS:
+    names, rows = NAMES, []
+    for k, n in NAMES.items():
         for arm in audit.ARMS:
             got = [s["seasons"][k] for s in d["runs"][arm]["seeds"].values() if k in s["seasons"]]
             years = sum(g["years"] for g in got)
@@ -117,14 +124,14 @@ def herds_and_straits(d):
         def share(one):
             here = [ys["500"] for ys in one["geography"].values() if "500" in ys]
             return sum(r["herd"] for r in here) / sum(sum(r[k] for k, _ in FOODS) for r in here)
-        rows.append([s, num(b["land"]["open"], "share"), num(b["wild_herds"], "share"), a["first_herders"], b["first_herders"], num(share(a), "share"), num(share(b), "share")])
+        rows.append([s, num(b["land"]["open"], "share"), num(b["wild_herds"], "share"), whole(a["first_herders"]), whole(b["first_herders"]), num(share(a), "share"), num(share(b), "share")])
     out = ["<h2>Herds</h2>", '<p class="soft">Within 800 km of the first home. Animals have to be tamed over generations before anyone can live from them.</p>',
            f.table(["Seed", "Inland grass, scrub and dry land", "Land where herd animals live wild", "First herding community, before", "refined", "Herds in all food at year 500, before", "refined"], rows, range(1, 7))]
     rows = []
     for s in audit.SEEDS:
         v = d["runs"]["refined"]["seeds"][str(s)]
         t, l = v["straits"], v["looks"]
-        rows.append([s, t["within_130"], t["within_230"], t["nearest_km_from_home"], f'{l["all"]:,}', l["sea"], l["sea_best"], l["sea_went"]])
+        rows.append([s, t["within_130"], t["within_230"], whole(t["nearest_km_from_home"]), f'{l["all"]:,}', l["sea"], l["sea_best"], l["sea_went"]])
     out += ["<h2>Water crossings</h2>", '<p class="soft">Places on the home shore from which another land, of ten or more habitable cells, is near; and the yearly looks for a new home that had a place over water in mind.</p>',
             f.table(["Seed", "Shores within 130 km of it", "Within 230 km", "Nearest such shore, km from home", "Looks", "with a place over water", "where it was the best", "and they went"], rows, range(1, 8))]
     v = d["runs"]["refined"]["seeds"]["3"]["looks"]["sea_terms"]
@@ -146,11 +153,11 @@ def history(t):
         # Every leaving, and the first of each run of years that ended the same way.
         if l["outcome"] == "went" or l["outcome"] != last:
             weighed = lambda names: ", ".join(f"{n} {l[k]:.2f}" for k, n in sorted(names, key=lambda q: -l[q[0]]) if l[k] >= .02) or "nothing much"
-            best = "none would feed them" if l["outcome"] == "nowhere" else f'{num(l["there"])}, {l["days"]:.0f} days off' + (" over water" if l["sea"] else "")
+            best = "none would feed them" if l["outcome"] == "nowhere" else f'{num(l["there"])}, {l["days"]:.0f} day{"" if round(l["days"]) == 1 else "s"} off' + (" over water" if l["sea"] else "")
             what = {"went": "Some left and founded another", "content": "Stayed: the reasons did not outweigh the costs", "nowhere": "Stayed: no free place would feed them"}[l["outcome"]]
             told.append([f'{l["year"]:.0f}', what, l["places"], num(l["here"]), best, "–" if l["outcome"] == "nowhere" else weighed(FOR), "–" if l["outcome"] == "nowhere" else weighed(AGAINST)])
         last = l["outcome"]
-    where = dict(audit.SETTINGS)[t["setting"]].lower() + (f', {num(t["flow"])} km³ a year' if t["setting"] in ("great", "small") else "")
+    where = NAMES[t["setting"]].lower() + (f', {num(t["flow"])} km³ a year' if t["setting"] in ("great", "small") else "")
     return (f'<h3>{esc(t["title"])}</h3><p class="soft">Seed {t["seed"]}, community {t["group"]}. {esc(t["biome"])}, {where}, {t["temp"]:.0f} °C, {t["rain"]:.0f} mm of rain. '
             f'It weighed leaving {len(t["looks"])} times by year {t["life"][-1]["year"]}.</p>' + stacks(rows)
             + f.table(["Year", "Outcome", "Places in mind", "Food a head here", "At the best place", "For leaving", "Against"], told, (0, 2, 3)))
@@ -159,13 +166,13 @@ def history(t):
 def render(doc, panels, before, d):
     return "".join([
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
-        f'<title>Societas: Dawn of Peoples, refined</title><style>{report.STYLE}</style></head><body><p class="soft">Societas research station. An experiment: the game\'s own rules are unchanged.</p>',
+        f'<title>Societas: Dawn of Peoples, refined</title><style>{report.STYLE}{WORDS}</style></head><body><p class="soft">Societas research station. An experiment: the game\'s own rules are unchanged.</p>',
         "<h1>Do the early centuries hold up when the ecology is put right?</h1>", f'<div class="answer">{prose(section(doc, "The refined ecology"))}</div>',
         "<h2>Against the rules declared before the runs</h2>", verdicts(panels), '<p class="soft">Medians over seeds of each seed against the game as it is now. Only the confirmation is a test.</p>',
         confirmation(panels["confirm"]), matched(panels, before), geography(d), seasons(d), herds_and_straits(d), "<h2>Six communities, and how they chose</h2>",
         '<p class="soft">From the refined runs of the development seeds. Each is the longest lived of its kind up to year 300 (500 for the herders), then the lowest number, so none was picked for its story. '
         "The numbers under “for” and “against” are what the model weighed; 0.55 in all makes some of them go.</p>", *(history(t) for t in d["stories"]),
-        "<h2>What was looked into, changed and left alone</h2>", prose(section(doc, "What the audit found")), "<h2>Limits</h2>", prose(section(doc, "Strengths and weaknesses")),
+        "<h2>What was looked into, changed and left alone</h2>", '<div class="words">', prose(section(doc, "What the audit found")), "</div>", "<h2>Limits</h2>", prose(section(doc, "Strengths and weaknesses")),
         "<h2>Evidence</h2>", report.provenance(panels, study.BUILD8),
         f"<details><summary>The declaration, as sealed in every manifest</summary><pre>{esc(panels['confirm'].lanes[0][1]['predeclared']['criteria'])}</pre></details>",
         f'<div id="tip"></div><script>{report.SCRIPT}</script></body></html>'])

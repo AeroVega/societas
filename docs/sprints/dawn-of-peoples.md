@@ -1,8 +1,48 @@
 # The Dawn of Peoples, Phase 7
 
-A redesign of the first centuries of Chronicles, behind a switch the game never sets. It asks whether people who live from the ground they can walk to, and who may part for more reasons than hunger, spread, settle and diversify by themselves.
+A redesign of the first centuries of Chronicles, behind a switch the game never sets. It asks whether people who live from the ground they can walk to, and who may part for more reasons than hunger, spread, settle and diversify by themselves. Phase 7 built the model and tested it. A second pass looked into its ecology, changed four things, and confirmed the result on twelve worlds kept for that.
+
+## The refined ecology
+
+**The refined model passed its confirmation.** The rule was declared before the runs, and the twelve worlds of seeds 2001 to 2012 had never been made with any rules. On them 10 showed the signal (8 were needed), 12 were healthy (10 were needed) and none collapsed. The median world held 24 more regions at year 500 than the game now does (0 or more was needed). The 24 runs were made once. The game's own rules are unchanged.
+
+| Twelve unseen seeds, median (range) | The game now | Refined model |
+| --- | ---: | ---: |
+| Regions lived in before half of all food is grain | 1 (0 to 2) | 15.5 (4 to 35) |
+| Regions held for 20 years, at year 200 | 2 (1 to 4) | 12 (3 to 22) |
+| Regions held for 20 years, at year 500 | 12 (4 to 19) | 34.5 (7 to 89) |
+| Year half of all food is grain | 4 (4 to 23) | 248 (156 to 421) |
+| People in the median community, year 100 | 696 | 81 |
+| People who move with the seasons, year 100 | 0% | 19% (0 to 97%) |
+| People in villages without fields, year 200 | 0% | 33% (14 to 59%) |
+| People at year 200 | 10,500 | 10,000 |
+| People at year 500 | 313,000 | 366,000 (115,000 to 970,000) |
+| Food from fields, year 500 | 98% | 86% (69 to 96%) |
+| People in hungry communities, mean from year 100 | 2.7% | 0.3% |
+| Practices in use, year 500 | 21 | 26.5 |
+| Processor time to year 500 | 38 s | 52 s |
+
+**What they ate**, in the median of the twelve worlds:
+
+| Year | Fish | Hunted and gathered | Fields and gardens | Herds |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 64% | 27% | 5% | 0% |
+| 200 | 44% | 20% | 35% | 0% |
+| 300 | 21% | 11% | 68% | 0% (at most 3%) |
+| 500 | 4% | 3% | 86% | 0% (at most 16%) |
+
+Each figure is a median of its own, so a row need not add up to 100%.
+
+- **Two worlds missed the signal.** On 2007 people took to farming first of all twelve (year 156) and lived in 22 large communities at year 200, where the median world had 62. It held one region more than the game at year 500. On 2012 they lived in 4 regions before grain and held 3 at year 200.
+- **Passing is not the same as doing better everywhere.** 2009 passed and held one region more at year 500, and 2002 four more. 2003 spread to 28 regions and had a third of the people the game has there (115,000 against 352,000), with 4 practices fewer. In 6 of the 12 worlds there are fewer people at year 500 than in the game now, and in 4 fewer practices or as many.
+- **On the 24 seeds of Phase 7** it also passes: 22 with the signal (not 105 and 117), 22 healthy, none collapsed, 26.5 more regions held at year 500. Seeds 116 and 118 broke the limit on processor time, at 3.3 and 2.6 times the game's. This panel is not a test, because Phase 7 had been judged on it.
+- **Against Phase 7's model** the spread is about the same, and people at year 500 go down on 13 of the 24 seeds and up on 11. What changed is who lives from what. At year 200 on the six familiar seeds, fish is 52% of the food on great rivers, where it was 30%, and 35% on small ones, where it was 44%. A few people herd, where grass and wild herd animals meet.
+
+**What is asked of Connie.** Play the [two or three worlds below](#playing-it) and say whether the early centuries read better. Seeds 2001 to 2012 are now used. Any later version needs new ones.
 
 ## Findings
+
+*Phase 7's own result, with its model as it was (`--dawn all`).*
 
 **The model passed the test declared before the runs.** On 24 seeds it had never seen, 22 showed the signal (16 were needed), 23 were healthy (20 were needed) and none collapsed. The game's own rules are unchanged, and nothing here proposes to adopt the model yet.
 
@@ -20,7 +60,7 @@ A redesign of the first centuries of Chronicles, behind a switch the game never 
 | Practices in use, year 500 | 22 | 28 |
 | Processor time to year 500 | 40 s | 51 s |
 
-- **People spread while they still live from the wild.** At year 100, 76% of people live mainly from the water, 17% keep some gardens and 6% farm. In the game now, 99% farm by year 50.
+- **People spread while they still live from the wild.** At year 100, 76% of people were in communities whose ground offered most food from the water, 17% kept some gardens and 6% farmed. (That is not what they ate: see [what the audit found](#what-the-audit-found).) In the game now, 99% farm by year 50.
 - **They leave because things go well.** In the first century 548 communities were founded on the 24 worlds. Better ground was the strongest reason for 270, a place of their own for 199, seeing what lies beyond for 69 and hunger for 10. Shortage at home is the strongest reason for 40% of foundings only after year 300, when most of them farm.
 - **Worlds differ.** At year 100 nobody moves with the seasons on 8 seeds, and nearly everyone does on 4. At year 200, fishing is the main living on half of the seeds and farming on the other half.
 - **Neither half does it alone.** On the six seeds it was made on, parting without gradual settling spread farmers, and showed the signal on no seed. Gradual settling without parting showed it on one. Together they showed it on four.
@@ -44,12 +84,6 @@ Seed 9 reached year 1800. Seeds 1 and 7 were stopped by their hour in years 1671
 
 ![Four communities of one world at year 200: farming, gardens, fishing in a village and in a camp](dawn-of-peoples/four-ways.jpg)
 
-**What is asked of Connie.** Play two or three of the [worlds below](#playing-it), and say whether the early centuries read better. Then decide whether to run the confirmation on seeds 2001 to 2012, to change the model first, or to stop.
-
-## The refined ecology
-
-The candidate is frozen and its runs are not yet read. The declaration is [dawn-8.txt](../../tools/research/campaigns/dawn-8.txt).
-
 ## What the audit found
 
 After Phase 7 the food, the seasons and every yearly choice of the six development worlds were written out (`societas_research --audit`, digested by [`dawn_audit.py`](../../tools/research/dawn_audit.py)) and compared with the land. Four things came from the model and not from the land. They are changed, in a mode of their own called *refined* (`--dawn refined`). Phase 7's model (`--dawn all`) still gives its histories to the last bit.
@@ -69,7 +103,7 @@ The bound on herds was found by following single communities. In the round befor
 
 - **Fishing first is mostly the land's doing.** The first homes are near water, and most early communities stay within reach of a river or a shore. At year 100 fish is 60% of the food, and hunting and gathering 31%. **Phase 7's "76% of people live mainly from the water" misled:** it counted whole communities by what their ground offered most of, not by what they ate.
 - **Farming's lead is the engine's.** Fields feed many times more people than wild ground, so whoever farms grows. At year 500, 88% of food is from fields.
-- **Few cross water because there is little to cross to.** On seeds 1, 7, 13 and 22 no other land of any size lies within 230 km of the home shores. On seed 3 it does, on shores 840 km from the first home. There the best place over water would feed people as well as the best on land (1.60 against 1.63), and loses on doubt and on the way there.
+- **Few cross water because there is little to cross to.** On seeds 1, 7, 13 and 22 no other land of any size lies within 230 km of the home shores. On seed 3 it does, on shores 840 km from the first home. There the best place over water would feed people as well as the best on land (1.60 against 1.63), and loses on doubt and on the way there. On seed 9 such shores begin 285 km from the first home. Places over water were in mind at 79 looks there, and never the best.
 - **Few leave so as not to be all in one place.** To year 300 a usual year brings in 1.4 to 1.6 times what is eaten, and stores hold most of a year's food. Now that short years are remembered, this reason counts in 7% of yearly looks instead of 3%, and is still the strongest in no more than two foundings a world. Its weight was not raised.
 - **Few come together again** because communities hardly ever shrink under 22 people. Kin send food first, hundreds of times a world. That may still be too kind.
 
@@ -77,25 +111,26 @@ The bound on herds was found by following single communities. In the round befor
 
 **What it does well**
 
-- It passed on worlds it was not made with, and by more than on the six it was.
-- Every founding has reasons with numbers, kept with the world and shown in the panel.
+- It passed on worlds it was not made with, twice: 24 with Phase 7's model, and 12 with the refined one.
+- What people live from follows the land more closely. A large river feeds a fishing village and a stream does not.
+- Every founding has reasons with numbers, kept with the world and shown in the panel. So has the food of each community.
 - People, food and work add up. No one was unaccounted for at any sample of any run.
-- The same history comes out of the research runner and out of the game when it is played: seed 22 reaches year 100 with 2,002 people in 29 communities in both.
+- The same history comes out of the research runner and out of the game when it is played.
 
 **What it does not do, or does poorly**
 
-- **Farming still wins almost everywhere.** At year 500 only one unseen seed keeps a large share of people in other livings (110, with 41%). The rest keep 3 to 15%. The engine's fields feed far more people than any other living, and nothing yet wears them out.
-- **Early people are nearly all fishers.** The engine puts first homes near water, and its water is generous. In the mean, gathering is the main living of 1 to 3% of people and herding of under 1%.
-- **Resilience hardly matters.** It was the strongest reason 5 times in 14,661. Bad years are rare in the early centuries, so few remember any.
-- **Few come together again.** A world sees about two reunions in 500 years, and no community died out. Kin send food instead, about 1,100 times a world. That may be too kind.
-- **Crossing water is rare:** 77 foundings over water in 24 worlds. Half of the worlds have one at most.
-- **Peoples stay few.** Three at year 500 in the median, against one now. The model spreads people; the engine's own drift, untouched, makes them differ.
-- **Three unseen seeds fell short.** 105 took to farming early (year 134) and spread later. 117 had 7 regions at year 500, as the game now has. 116 spread to 91 regions, and broke the limit on processor time (2.7 times the control, against 2.5).
+- **Farming still wins almost everywhere.** Fields give 86% of all food at year 500. The engine's fields feed far more people than any other living, and nothing yet wears them out.
+- **Early people eat much fish,** 64% of their food at year 100. The engine puts first homes near water, so most of that is the land's doing, but what a sea coast or a lake gives was left as it was.
+- **Low water costs the fish as much as drought costs the land.** That it costs them something is well known. The amount is an assumption.
+- **Herding stays rare.** At year 500 nobody herds on 21 of the 36 seeds of the two panels. Where people do, it began late and gives at most 21% of all food.
+- **Hunger is rare, so prudence is too.** A usual year brings in half as much again as they eat, and stores hold most of a year's food. Not being all in one place was the strongest reason for 3 of 7,188 foundings on the twelve worlds.
+- **Few come together again:** about two reunions a world in 500 years, and no community died out. Kin send food instead. That may be too kind.
+- **Crossing water is rare:** 13 foundings over water on the twelve worlds, 8 of them on seed 2004. On four of the six worlds looked into there is no other land near the home shores. Nothing was done to make crossings commoner.
+- **Peoples stay few.** Two at year 500 in the median, against one now.
+- **Some worlds grow more slowly** than the game does, as 2003 shows, because people farm centuries later.
 - **The yearly look for a home sees one cell at a time,** 28 km across. A community is drawn at one place in it.
-- **It is too slow for a long game.** To year 500 it costs a quarter more than the game now. By year 1500 it has cost 3.6 to 5.5 times as much, and one year then takes 5 to 7 seconds of processor time against about 1.4, because there are three times as many communities and none is ever merged out of view. This has to be solved before anyone could propose it as the default.
-- **Seed 9 falls behind later:** 13.8 million people at year 1500 against 18.2, and 40 practices at year 1800 against 43.
-- **Some things are not taken apart.** Parting and gradual settling were measured only on top of the new account of the ground. Scouting was not measured apart from parting, nor gardens apart from building.
-- **The six familiar seeds are not evidence.** The model was tuned on them. Only seeds 101 to 124 tested it, and once looked at, they cannot test the next version.
+- **It is too slow for a long game.** To year 500 it costs 1.4 times the game's processor time in the median and up to 3.3 times. Phase 7's model cost 3.6 to 5.5 times by year 1500. The refined one was not run past year 500. This is left for a later sprint, and has to be solved before anyone could propose it as the default.
+- **Some things are not taken apart.** The four changes of the second pass were tried together, except for the bound on herds. Parting and gradual settling were measured only on top of the new account of the ground.
 
 ## How the game does it now
 
@@ -255,6 +290,7 @@ Kept: terrain, climate, ecology, wild crops and herds, practices, trade, exchang
 - **Each community has its own readiness to go**, which also sets what houses are worth to it. With one number for all, a world was all camps or all villages by a hair's breadth.
 - **Kin help.** Communities with full stores carry food to hungry kin within eight days. The proposal did not have it.
 - **Farmers keep the engine's harvest.** Ground is drawn down under wild food only. Fields do not tire.
+- **A fourth switch, `ecology`,** holds the changes of the second pass. It stands on the other three (`--dawn refined`), and a save keeps it, so a world made with Phase 7's model goes on with that model.
 
 ### The scenarios
 
@@ -268,6 +304,9 @@ Each is a native test in [`dawn_test.cpp`](../../sim/tests/sim/dawn_test.cpp), o
 | A permanent fishing or gathering community sends out daughters | A village with no field founds daughters and goes on |
 | A camp becomes a village, not a farm | Over many years, with its work outside the fields |
 | Mixed economy grows into farming | First gardens, then half the work in them, a generation or more apart |
+| A river feeds by its size | A stream feeds fewer than a great river, and low water costs a river its fish and not the sea |
+| Herds follow the land and the hands | Grass with wild herd animals makes herders, no more animals than they can mind, and a daughter keeps hers |
+| A short year is remembered | People whose stores carried them through a poor year count it as one |
 | Two communities share a rich country | Both eat from one account. Neither takes what the other has taken |
 | A strait is a door | Over a narrow strait a foothold founds more. Wide water stops people without the craft |
 | Drought | People move, part, share or die, against the same years without it. Nobody is made |
@@ -279,38 +318,42 @@ Each is a native test in [`dawn_test.cpp`](../../sim/tests/sim/dawn_test.cpp), o
 It is a development build only. From the repository root:
 
 ```
-tools/dawn-demo.ps1                                the worlds, and what to look for
-tools/dawn-demo.ps1 -World camps                   from the first people, with the experimental model
-tools/dawn-demo.ps1 -World camps -Year 200         the same world, 200 years on
-tools/dawn-demo.ps1 -World camps -Year 200 -Control   the same planet and people, as the game is now
-tools/dawn-demo.ps1 -Seed 5                        any other seed
+tools/dawn-demo.ps1                                      the worlds, and what to look for
+tools/dawn-demo.ps1 -World fishers -Year 150             the refined model, opened on the community the note is about
+tools/dawn-demo.ps1 -World fishers -Year 150 -Control    the same planet and first people, as the game is now
+tools/dawn-demo.ps1 -World fishers -Year 150 -Phase7     the same, with Phase 7's model
+tools/dawn-demo.ps1 -World camps                         from the first people
+tools/dawn-demo.ps1 -Seed 5                              any other seed but 2001 to 2012
 ```
 
-| World | Seed | What to look for |
-| --- | ---: | --- |
-| `camps` | 22 | Camps and lasting villages side by side for two centuries, two river countries filling up |
-| `fishers` | 13 | Villages that last without fields: at year 200 more than half of the people still live from the water |
-| `gardens` | 9 | Fishing, gardens and farming at once, about a third of the people each at year 200 |
-| `close` | 7 | Where the model does least: people stay close together and hardly spread before they farm |
+| World | Seed | Best year | What to look for |
+| --- | ---: | ---: | --- |
+| `fishers` | 13 | 150 | A village of 215 without a field, on a river that gives three quarters of its food |
+| `inland` | 9 | 200 | A forest village of 139 that eats fish, wild food and garden crops, about a third of each |
+| `herders` | 3 | 400 | A village of 338 on dry grassland, with 90% of its food from herds, and farmers and fishers near by |
+| `camps` | 22 | 150 | Camps and lasting villages side by side, two river countries filling up |
+| `close` | 7 | 100 | Where the model does least: people stay close together and hardly spread before they farm |
 
-A world is made the first time it is opened, in about 20 seconds, and kept in `build/dawn-demo`. Your own saves and settings are not touched. If you save an experimental world, the file is one of its own kind, and the panel names it whenever it is open.
+The first three are the ones to play. A world is made the first time it is opened, in about 20 seconds for year 0 and up to a few minutes for a late year, and kept in `build/dawn-demo`. Your own saves and settings are not touched. If you save an experimental world, the file is one of its own kind, and the panel names it whenever it is open.
 
 **A walk of ten minutes**
 
-1. Open `camps` at year 0 and let time run at a few years a second. The panel at the right, *Experimental: early peoples*, says how people live and why some have left. Triangles are camps, hollow squares are camps lived in all year, full squares are villages; the colour is what they live from, and the lines run from parent to daughter.
-2. Press **Next founding** a few times. The panel tells what weighed for and against that move, and what each side expected to eat.
-3. Press **Visit** to go down to the community in the middle of the view. A camp is a clearing with shelters, a village has houses and paths.
-4. Stop near year 150 and look for one of each: a camp with no fields, a village on the water with none, a village with a few gardens, and one that farms.
-5. Open `camps -Year 200 -Control` and look at the same country.
-6. Try `close`, to see where it does little.
+1. **Fishers, four minutes.** Open `fishers` at year 150. The panel *Experimental: early peoples* tells about the community nearest the middle of the view: what it ate last year, what the country in reach could feed, what is in store, and what it has been through. Press **Visit** to go down to it.
+2. Let time run at a season a second for a few years, and press **Next founding**. The panel says what weighed for leaving and against it. *Why others stayed* counts the years in which the rest looked and did not go.
+3. Open the same world with `-Control`. Eleven communities stand where forty were, and nearly all of them farm.
+4. **Inland, four minutes.** Open `inland` at year 200. Hiablai has gardens, a river some way off and the forest. Compare *what the country could feed* with what it ate, then look at the camps and villages round it. Triangles are camps, hollow squares camps lived in all year, full squares villages. The colour is what they live from, and the lines run from parent to daughter.
+5. **Herders, two minutes.** Open `herders` at year 400. Woshkei lives from its herds because the wild and the water there would feed 130 people and the grass 500.
 
-![The game at year 100 of `camps`, with the panel and the marks on the map](dawn-of-peoples/played-year-100.jpg)
+![Hiablai's country in the `inland` world at year 200, with the panel and the marks](dawn-of-peoples/inland-year-200.jpg)
+
+![Two villages without fields: fishers on a river, and herders on dry grass](dawn-of-peoples/fish-and-herds.jpg)
 
 **What you see, and what stands behind it**
 
 | On screen | In the model | How true |
 | --- | --- | --- |
 | Shelters, houses, stores | Band, camp or village, and how much is built | The game's own models. The steps between show as the game's own building stages |
+| Last year's food | What each kind of work really brought in | The same figures the report uses |
 | Fields | Half of the work or more in fields | A smaller garden is not drawn as fields yet. The panel gives the share |
 | Camps in deep forest | A real camp | Easily hidden by the trees from above. The mark on the map shows where it is |
 | A community's place | One cell, 28 km across | Its camps are spread over the ground it works. One is drawn |
@@ -321,9 +364,32 @@ A world is made the first time it is opened, in about 20 seconds, and kept in `b
 
 ## Evidence
 
+### The refined model and its confirmation
+
 | | |
 | --- | --- |
-| Runner | commit `2c16f44b8fcf75db90a582b9798b7a2d35286dbf`, Windows, on Laconia only. The simulation in this branch is the same |
+| Runner | commit `5dd76c07ace6a812a33728ad1e3b3c6eb6b631dc`, Windows, on Laconia only. Later commits change the report, the notes, and how the panel and its marks are drawn, and nothing in `sim` |
+| Runs | 93: a guard of 3, the six familiar seeds with three sets of rules (18), 48 on seeds 101 to 124, 24 on seeds 2001 to 2012. All at Level 8, to year 500. Twelve more wrote out the audit, and give the same histories as the campaign's |
+| Store | `%LOCALAPPDATA%\societas\research-queue\phase7-refined`, a queue for each lane, with `report.html`, `paired.csv`, `results.json` and the `audit` folder |
+| Archive | `D:\Societas Research Archive\Societas-research-queue-2026-12-31-dawn-refined-confirmation`, with a checksum for every file beside it |
+
+- **The declaration** is [dawn-8.txt](../../tools/research/campaigns/dawn-8.txt), sealed in every manifest before the first run. The program opens the reserved seeds only when the other panels are whole and the wide one has passed.
+- **Repeats.** Seed 3 was run twice with each set of rules, and each pair is equal in every figure. The controls and Phase 7's model end in the states they had in Phase 7.
+- **What was seen beforehand.** The changes were made on seeds 1, 3, 7, 9, 13 and 22 in three rounds, which the declaration tells. Nothing was changed after the freeze.
+- **Processor time** was measured with three jobs side by side. Both arms of a seed ran in the same lane.
+
+```
+python tools/research/dawn_study.py verify refined-guard refined-dev refined-wide confirm
+python tools/research/dawn_study.py judge refined-dev refined-wide confirm
+python tools/research/dawn_audit.py digest <store>/audit <store>/audit.json
+python tools/research/dawn_refined_report.py
+```
+
+### Phase 7
+
+| | |
+| --- | --- |
+| Runner | commit `2c16f44b8fcf75db90a582b9798b7a2d35286dbf`, Windows, on Laconia only. Phase 7's model in this branch gives the same histories |
 | Runs | 86: a guard of 2, a main panel of 30, a wide panel of 48, a long panel of 6. All at Level 8 |
 | Store | `%LOCALAPPDATA%\societas\research-queue\phase7`, a queue for each lane, with `report.html`, `paired.csv` and `results.json` |
 | Archive | `D:\Societas Research Archive\Societas-research-queue-2026-12-31-dawn-of-peoples`, with a checksum for every file beside it |
@@ -331,7 +397,7 @@ A world is made the first time it is opened, in about 20 seconds, and kept in `b
 - **The declaration** is [dawn-7.txt](../../tools/research/campaigns/dawn-7.txt), sealed in every manifest before its first run. An earlier one stopped at its first unit, because the kept worker did not know the new metric. Nothing had been read. The stopped queue is kept beside the archive as `phase7-stopped`.
 - **Repeats.** Seed 1 was run twice as the game now and twice with the model, and both pairs are equal in every figure of every sample. **One departure from the declaration:** it says that the guard runs each of them twice. In a manifest, `repeat: 2` names a second run and does not make two, so the guard ran each once and the main panel's run is the other. The comparison was therefore made after main-a, not before it.
 - **The default game.** The controls of seeds 1, 3, 7, 9, 13 and 22 have the state hashes that the build before this work gave at year 500.
-- **Seeds 2001 to 2012** were not used.
+- **Seeds 2001 to 2012** were not used in Phase 7.
 - **Processor time** was measured with three jobs side by side, while the demonstration was built and the tests ran on the same machine. Both arms of a seed ran in the same lane.
 
 ```

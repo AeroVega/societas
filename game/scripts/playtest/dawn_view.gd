@@ -31,7 +31,7 @@ var _marks_on := true
 var _marks: MeshInstance3D
 var _mesh := ImmediateMesh.new()
 var _drawn := ""
-var _lift := 0.0035   # planet radii above the ground: clear of the relief as drawn from there
+var _lift := 0.0035   # planet radii above the ground as it is drawn
 var _shown_ms := 0
 var _planet := -1
 var _next := 0
@@ -144,6 +144,9 @@ func _process(_delta: float) -> void:
 	_marks.visible = view["on"] and _marks_on and main.rig.dist > NEAREST_MARKS
 	if not view["on"]:
 		return
+	# Beside the game's own page, not over it.
+	_box.offset_right = -GameShell.EDGE - main.ui.shell.covered()
+	_box.offset_left = _box.offset_right - WIDTH
 	if _marks.visible:
 		_draw_marks()
 	if visible and _body.visible:
@@ -280,13 +283,13 @@ func _draw_marks() -> void:
 	# In steps, so that a slow approach does not rebuild them all the time.
 	var from := pow(1.15, roundf(log(main.rig.dist) / log(1.15)))
 	var size := clampf(from * 0.005, 0.00015, 0.003)
-	_lift = clampf(from * 0.02, 0.0006, 0.0035)
-	var key := "%s|%f" % [hash([view["dirs"], view["lives"], view["how"], view["links"]]), size]
+	_lift = clampf(from * 0.01, 0.0002, 0.0035)
+	var key := "%s|%f|%.2f" % [hash([view["dirs"], view["lives"], view["how"], view["links"]]), size, main.globe.exaggeration_now]
 	if key == _drawn:
 		return
 	_drawn = key
 	_mesh.clear_surfaces()
-	var dirs: PackedVector3Array = view["dirs"]
+	var dirs := _on_ground(view["dirs"])
 	if dirs.is_empty():
 		return
 	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -300,18 +303,27 @@ func _draw_marks() -> void:
 	_mesh.surface_end()
 
 
-# From the parent (faint) to the daughter (bright), over the curve of the planet.
+# The globe's drawn relief under each place: a fixed height would leave the marks inside the hills.
+func _on_ground(dirs: PackedVector3Array) -> PackedVector3Array:
+	return main.sim.surface_points(Vector3.UP, 0.0, dirs, main.globe.exaggeration_now, false, _lift)
+
+
+# From the parent (faint) to the daughter (bright), over the ground between.
 func _ribbon(a: Vector3, b: Vector3, half: float) -> void:
 	var angle := a.angle_to(b)
 	if angle < 1e-5:
 		return
-	var steps := clampi(int(angle / 0.03) + 1, 1, 40)
+	var steps := clampi(int(angle / 0.004) + 1, 1, 40)
 	var side := a.cross(b).normalized() * half
+	var way := PackedVector3Array()
+	for k in steps + 1:
+		way.append(a.slerp(b, float(k) / steps))
+	way = _on_ground(way)
 	for k in steps:
 		var t0 := float(k) / steps
 		var t1 := float(k + 1) / steps
-		var p := a.slerp(b, t0) * (1.0 + _lift)
-		var q := a.slerp(b, t1) * (1.0 + _lift)
+		var p := way[k]
+		var q := way[k + 1]
 		var c0 := Color(1.0, 0.96, 0.86, 0.12 + 0.55 * t0)
 		var c1 := Color(1.0, 0.96, 0.86, 0.12 + 0.55 * t1)
 		_triangle(p - side, c0, p + side, c0, q + side, c1)
@@ -319,11 +331,11 @@ func _ribbon(a: Vector3, b: Vector3, half: float) -> void:
 
 
 # A village is a full square, a camp lived in all year a hollow one, a camp a tent and a band on the move a small one.
-func _mark(dir: Vector3, size: float, colour: Color, how: int) -> void:
-	var up := dir.normalized()
+func _mark(ground: Vector3, size: float, colour: Color, how: int) -> void:
+	var up := ground.normalized()
 	var east := (Vector3.UP.cross(up) if absf(up.y) < 0.99 else Vector3.RIGHT).normalized()
 	var north := up.cross(east)
-	var at := up * (1.0 + _lift * 1.15)
+	var at := ground + up * _lift * 0.15
 	var dark := Color(0.05, 0.04, 0.03, 0.9)
 	if how >= 2:
 		_square(at, east, north, size * 1.3, dark)

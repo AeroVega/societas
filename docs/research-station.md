@@ -204,7 +204,8 @@ runs, checks and judges its panels.
 [The Dawn of Peoples](sprints/dawn-of-peoples.md) adds the experimental model of early peoples. Level 8 only; a manifest
 for another level is refused.
 
-- `overrides.dawn`: `none`, `ground`, `ground+branch`, `ground+gradual` or `all`. Every other override must be at the
+- `overrides.dawn`: `none`, `ground`, `ground+branch`, `ground+gradual`, `all` (Phase 7's model) or `refined` (the same
+  with its ecology put right). Every other override must be at the
   game's own value. The runner's flag is `--dawn`.
 - The metric `early` (`sim/research/early.cpp`): communities by size, home and living, the year's real food and work,
   and, in an experimental world, the model's own counts of events, reasons, person-years, births, deaths and food.
@@ -212,11 +213,19 @@ for another level is refused.
   (past 2,000, one row a region), and `dawn.events`, the history with what weighed for and against each founding.
 - `--save-start` and `--save-end <path>` write a save the game can open, at the first season or the last. They do not
   change the history. `tools/dawn-demo.ps1` uses them.
+- `--audit <prefix>` writes four tables beside the result: every community at every sample with its food and its land,
+  every yearly look for a new home with what was weighed, every year's food by season, and the land round the first home.
+  It does not change the history either. [`dawn_audit.py`](../tools/research/dawn_audit.py) makes such runs and digests them.
 
 [`dawn_study.py`](../tools/research/dawn_study.py) keeps the build, declares, runs, checks and judges the panels. Each
 lane has a queue of its own under `phase7`, so three can run side by side on Laconia.
 [`dawn_report.py`](../tools/research/dawn_report.py) writes the report. The control of every familiar seed must have
 the state hash that the game had before the model was written, or the study stops.
+
+**The confirmation** ([dawn-8.txt](../tools/research/campaigns/dawn-8.txt)) has lanes of its own under `phase7-refined`.
+`confirm` is the only panel the station lets use seeds 2001 to 2012, and `dispatch` opens it only when the other panels
+are whole and the wide one has passed. It was run once and passed. Those seeds are spent: do not run them again, and take
+new ones for any later version. [`dawn_refined_report.py`](../tools/research/dawn_refined_report.py) writes its report.
 
 ## States and retries
 
