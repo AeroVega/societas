@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <optional>
+#include <unordered_map>
 
 // The Dawn of Peoples: sim/dawn.h says what the three switches do, docs/sprints/dawn-of-peoples.md why.
 namespace societas {
@@ -668,6 +670,10 @@ std::vector<Place> places_in_mind(Ctx &x, const Group &g, const TakenLand &taken
 struct Lived {
     std::vector<uint8_t> region;  // where any of a people lives (by region; kept for one people at a time)
     int32_t people = -2;
+    // The parting pass only appends groups. Read live cells and populations
+    // by index so a move or a reallocation cannot leave stale references.
+    size_t indexed = 0;
+    std::unordered_map<int32_t, std::vector<size_t>> members;
 };
 
 struct Weighed {
@@ -704,8 +710,14 @@ Weighed weigh_places(Ctx &x, const Group &g, const TakenLand &taken, double leav
     if (lived.people != g.people) {
         lived.people = g.people;
         lived.region.assign(static_cast<size_t>(world.regions().cell_count()), 0);
-        for (const Group &o : x.s.groups)
-            if (o.people == g.people && o.population > 0.0) lived.region[static_cast<size_t>(world.region_of(o.cell))] = 1;
+        while (lived.indexed < x.s.groups.size()) {
+            const size_t i = lived.indexed++;
+            lived.members[x.s.groups[i].people].push_back(i);
+        }
+        for (size_t i : lived.members[g.people]) {
+            const Group &o = x.s.groups[i];
+            if (o.population > 0.0) lived.region[static_cast<size_t>(world.region_of(o.cell))] = 1;
+        }
     }
     const bool settled = !whole && lives_all_year(g);  // (a village that leaves goes as a camp, and begins again)
     const double stores = g.stores / g.population;
@@ -852,23 +864,24 @@ void join(Ctx &x, Group &from, Group &to, What what) {
 }
 
 // The nearest of their kin who could take in, or feed, others; within `days` on foot. -1: none.
-template <class F> int nearest_kin(Ctx &x, const Group &g, double days, F fits) {
-    std::vector<std::pair<int32_t, int32_t>> at;
-    for (size_t i = 0; i < x.s.groups.size(); ++i) {
-        const Group &o = x.s.groups[i];
-        if (o.id != g.id && o.people == g.people && o.population > 0.0 && x.world.distance_km(o.cell, g.cell) < 40.0 * days) at.emplace_back(o.cell, static_cast<int32_t>(i));
-    }
-    if (at.empty()) return -1;
-    std::sort(at.begin(), at.end());
+template <class F> int nearest_kin(Ctx &x, std::optional<GroupsByCell> &homes, const Group &g, double days, F fits) {
+    if (!homes) homes.emplace(x.s);
+    const auto &at = homes->at;
     int best = -1;
     double best_days = 1e18;
     for (const int32_t c : x.world.search({g.cell}, days)) {
-        const auto it = std::lower_bound(at.begin(), at.end(), std::make_pair(c, -1));
-        if (it == at.end() || it->first != c) continue;
         const double d = x.world.searched_cost(c);
-        if ((d < best_days || (d == best_days && c < x.s.groups[static_cast<size_t>(best)].cell)) && fits(x.s.groups[static_cast<size_t>(it->second)])) {
-            best_days = d;
-            best = it->second;
+        if (d > best_days || (d == best_days && c >= x.s.groups[best].cell)) continue;
+        auto it = std::lower_bound(at.begin(), at.end(), std::make_pair(c, -1));
+        for (; it != at.end() && it->first == c; ++it) {
+            const Group &o = x.s.groups[it->second];
+            if (o.id == g.id || o.people != g.people || o.population <= 0.0) continue;
+            // As before, only the first living kin at a cell is considered.
+            if (x.world.distance_km(c, g.cell) < 40.0 * days && fits(o)) {
+                best_days = d;
+                best = it->second;
+            }
+            break;
         }
     }
     return best;
@@ -915,7 +928,7 @@ void send_scouts(Ctx &x, Group &g, double pressure) {
     write_event(x, e);
 }
 
-void scouts_home(Ctx &x, Group &g) {
+void scouts_home(Ctx &x, Group &g, std::optional<GroupsByCell> &homes) {
     Life &l = g.life;
     SocietyWorld &world = x.world;
     if (!l.party.out() || x.now < l.party.back) return;
@@ -975,9 +988,17 @@ void scouts_home(Ctx &x, Group &g) {
         ++kept;
     }
     // They stopped with whoever lives along the way, and told and heard.
-    std::sort(way.begin(), way.end());
-    for (Group &o : x.s.groups) {
-        if (o.id == g.id || !o.life.on || !std::binary_search(way.begin(), way.end(), o.cell)) continue;
+    if (!homes) homes.emplace(x.s);
+    std::vector<int32_t> visits;
+    for (int32_t cell : way) {
+        auto it = std::lower_bound(homes->at.begin(), homes->at.end(), std::make_pair(cell, -1));
+        for (; it != homes->at.end() && it->first == cell; ++it) visits.push_back(it->second);
+    }
+    // Each conversation can affect the next. Keep the original group order.
+    std::sort(visits.begin(), visits.end());
+    for (int32_t i : visits) {
+        Group &o = x.s.groups[i];
+        if (o.id == g.id || !o.life.on) continue;
         const double days = world.searched_owner(o.cell) >= 0 ? world.searched_cost(o.cell) : p.days;
         const std::vector<Place> theirs = o.life.known;
         for (const Place &q : theirs)
@@ -1159,8 +1180,9 @@ void dawn_parting(Ctx &x, bool harvest) {
                                   f(g.season_rain), f(g.season_river)});
         }
     if (!st.rules.branch) return;
+    std::optional<GroupsByCell> homes;
     for (Group &g : s.groups) {
-        scouts_home(x, g);
+        scouts_home(x, g, homes);
         if (g.hunger > society::kCrisisHunger) g.life.hungry = std::min(8, g.life.hungry + 1);
     }
     TakenLand taken = taken_land(s);
@@ -1246,13 +1268,14 @@ void dawn_parting(Ctx &x, bool harvest) {
         }
     }
     // Too few to go on: they live with kin, or come to an end.
+    homes.reset();  // groups have moved or founded new homes
     bool emptied = false;
     for (size_t i = 0; i < s.groups.size(); ++i) {
         Group &g = s.groups[i];
         if (g.population <= 0.0 || g.population >= kFew || (!harvest && g.population >= kEnds)) continue;
         if (s.flame.active() && s.flame.index(g.id) >= 0) continue;  // a watch follows this community
         const double n = g.population;
-        const int kin = nearest_kin(x, g, kJoinDays, [&](const Group &o) {
+        const int kin = nearest_kin(x, homes, g, kJoinDays, [&](const Group &o) {
             return !(s.flame.active() && s.flame.index(o.id) >= 0) && o.hunger < 0.05 && year_at(x, o, o.cell, o.population + n, lives_all_year(o)).fed >= 1.0;
         });
         if (kin >= 0) {
@@ -1271,12 +1294,15 @@ void dawn_parting(Ctx &x, bool harvest) {
         }
         emptied = true;
     }
-    if (emptied) drop_emptied(s, world);
+    if (emptied) {
+        drop_emptied(s, world);
+        homes.reset();  // compaction changed indices
+    }
     // Kin with full stores carry food to the hungry.
     for (size_t i = 0; i < s.groups.size(); ++i) {
         Group &g = s.groups[i];
         if (g.hunger <= people::kRationMargin || g.population <= 0.0) continue;
-        const int kin = nearest_kin(x, g, kHelpDays, [](const Group &o) { return o.hunger < 0.02 && o.stores > 0.4 * o.population; });
+        const int kin = nearest_kin(x, homes, g, kHelpDays, [](const Group &o) { return o.hunger < 0.02 && o.stores > 0.4 * o.population; });
         if (kin < 0) continue;
         Group &o = s.groups[static_cast<size_t>(kin)];
         const double food = move_food(o, g, std::min(0.3 * (o.stores - 0.3 * o.population), 0.15 * g.population));
