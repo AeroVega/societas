@@ -6,7 +6,7 @@ Work goes to `main`. The earlier game is frozen on `archive/game-era`.
 
 ## Immediate playtest priorities (January 1)
 
-- **Terrain believability is a major engineering workstream, not asset polish.** Reproduce the steep village, straight mountain road, uphill river, floating cliffside dock and missing hillside building cases. Establish shared terrain constraints (slope, elevation, water level, buildable footprint and path cost), then fix sites, infrastructure and their rendering at the source. Preserve historical simulation independence from the camera. Prioritize this workstream after consolidation.
+- **Terrain believability:** the land is drawn true to scale close up, with one set of rules for towns, roads, rivers and harbours ([report](docs/sprints/terrain-believability.md)) and mountains of the real size ([report](docs/sprints/true-scale-mountains.md)). Next, in order: roads that choose their pass, and junctions and streets that follow the ground; rivers that run side by side through one valley; and a lower planet view, if Connie wants it. Keep historical simulation independent of the camera.
 - **Time pacing:** play-test the speeds and the Chronicle strip ([Time and the Chronicle](docs/sprints/time-and-chronicle.md)); set what "mattered" means from what people wanted to hear.
 - **Experiments in Chronicles:** decide how the environmental tools belong in a watched world ([where they are now](docs/sprints/time-and-chronicle.md#one-way-in)).
 - **Cartography:** offer a flat 2D thematic map option; restrict close zoom while thematic layers are active, with full orbit-to-street zoom in true color.

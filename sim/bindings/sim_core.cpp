@@ -393,6 +393,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("build_river_geometry", "serial", "planet_km", "cam_target", "window_km"),
                          &SimCore::build_river_geometry);
     ClassDB::bind_method(D_METHOD("survey_rivers"), &SimCore::survey_rivers);
+    ClassDB::bind_method(D_METHOD("survey_ground"), &SimCore::survey_ground);
+    ClassDB::bind_method(D_METHOD("find_shore", "from", "sea"), &SimCore::find_shore);
+    ClassDB::bind_static_method("SimCore", D_METHOD("close_relief"), &SimCore::close_relief);
     ClassDB::bind_method(D_METHOD("waterfalls_near", "dir", "within_km"), &SimCore::waterfalls_near);
     ClassDB::bind_method(D_METHOD("dry_bed", "districts", "flow_km3"), &SimCore::dry_bed);
     ClassDB::bind_method(D_METHOD("prepare_river_gpu_window", "cam_target", "planet_km", "window_km"),
@@ -6249,18 +6252,24 @@ Array SimCore::get_smooth_mesh_arrays() const {
     return mesh_to_arrays(core::build_smooth_globe_mesh(*held_->grid));
 }
 
-// The mini maps' lookup: "cells" and "weights", each a PackedFloat32Array of
-// three floats per pixel (an RGBF image's data), for the current grid.
+// The mini maps' and flat cartography lookup: "cells" and "weights", each a
+// PackedFloat32Array of three floats per pixel (an RGBF image's data), for the
+// current grid. Reads current_snapshot() so it is safe to call from Godot's
+// WorkerThreadPool without blocking the main thread.
 Dictionary SimCore::get_map_lookup(int width, int height) const {
     Dictionary out;
-    if (!held_->has_planet || width <= 0 || height <= 0 || width > 4096 || height > 4096) return out;
-    const core::MapLookup m = core::build_map_lookup(*held_->grid, width, height);
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    if (!snap || !snap->has_planet || !snap->grid || width <= 0 || height <= 0 || width > 4096 || height > 4096)
+        return out;
+    const core::MapLookup m = core::build_map_lookup(*snap->grid, width, height);
     PackedFloat32Array cells, weights;
     cells.resize(static_cast<int64_t>(m.cells.size()));
     weights.resize(static_cast<int64_t>(m.weights.size()));
+    float *cw = cells.ptrw();
+    float *ww = weights.ptrw();
     for (size_t i = 0; i < m.cells.size(); ++i) {
-        cells.set(static_cast<int64_t>(i), static_cast<float>(m.cells[i]));
-        weights.set(static_cast<int64_t>(i), m.weights[i]);
+        cw[i] = static_cast<float>(m.cells[i]);
+        ww[i] = m.weights[i];
     }
     out["width"] = m.width;
     out["height"] = m.height;

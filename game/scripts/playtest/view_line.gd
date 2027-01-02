@@ -22,18 +22,21 @@ const _LISTS := {"sun": 2, "clouds": 7}
 static func of(main: Node) -> String:
 	var s: Dictionary = main.state
 	var rig: CameraRig = main.rig
-	var at := rig.lat_lon()
+	var at := CameraRig.lat_lon_of(main.view_target_dir()) if main.flat_map_active() else rig.lat_lon()
 	var parts := [HEAD, VERSION, "seed=%s" % str(s.get("seed", 0))]
 	if s.get("locked", false):
 		var era := float(s.get("era_years", 0.0))
 		parts.append("year=%d era=%.6f" % [int(floor(era)) + 1, era])
 	else:
 		parts.append("age=%.0f" % float(s.get("time_years", 0.0)))
-	parts.append("lat=%.9f lon=%.9f km=%.6f heading=%.4f tilt=%.4f" % [at[0], at[1], rig.dist * planet_km(main),
-		rad_to_deg(wrapf(rig.heading, -PI, PI)), rad_to_deg(rig.tilt)])
-	if rig.side != 0.0:
+	parts.append("lat=%.9f lon=%.9f km=%.6f heading=%.4f tilt=%.4f" % [at[0], at[1], main.view_dist() * planet_km(main),
+		0.0 if main.flat_map_active() else rad_to_deg(wrapf(rig.heading, -PI, PI)),
+		90.0 if main.flat_map_active() else rad_to_deg(rig.tilt)])
+	if not main.flat_map_active() and rig.side != 0.0:
 		parts.append("side=%.4f" % rig.side)
 	parts.append("map=%d" % main.globe.overlay)
+	if main.globe.overlay != 0:
+		parts.append("proj=%s" % ("flat" if main.flat_map_active() else "globe"))
 	parts.append("sun=%.4f,%.4f season=%.4f clock=%.3f" % [rad_to_deg(wrapf(main._sun_lon, -PI, PI)), rad_to_deg(main._sun_decl),
 		main._season_phase, main.flow_time])
 	var clouds: PackedFloat64Array = main.air.pose()
@@ -54,16 +57,18 @@ static func parse(text: String) -> Dictionary:
 		var pair := word.split("=", true, 1)
 		if pair.size() != 2:
 			break   # whatever follows the line
-		var numbers := PackedFloat64Array()
-		for part in pair[1].split(","):
-			if not part.is_valid_float() or not is_finite(part.to_float()):
-				return {"error": "This view's %s can't be read: %s" % [pair[0], pair[1]]}
-			numbers.append(part.to_float())
-		if numbers.size() != int(_LISTS.get(pair[0], 1)):
-			return {"error": "This view's %s can't be read: %s" % [pair[0], pair[1]]}
 		if pair[0] == "seed":
 			out["seed"] = pair[1]   # as written: a seed can be past what a float holds
+		elif pair[0] == "proj":
+			out["proj"] = pair[1]
 		else:
+			var numbers := PackedFloat64Array()
+			for part in pair[1].split(","):
+				if not part.is_valid_float() or not is_finite(part.to_float()):
+					return {"error": "This view's %s can't be read: %s" % [pair[0], pair[1]]}
+				numbers.append(part.to_float())
+			if numbers.size() != int(_LISTS.get(pair[0], 1)):
+				return {"error": "This view's %s can't be read: %s" % [pair[0], pair[1]]}
 			out[pair[0]] = numbers if _LISTS.has(pair[0]) else numbers[0]
 	for key in _NEEDED:
 		if not out.has(key):
@@ -75,6 +80,8 @@ static func parse(text: String) -> Dictionary:
 
 # Cuts to a parsed view. The light and the clouds stay as they were in it while time stands still.
 static func go(main: Node, v: Dictionary) -> void:
+	if v.has("proj") and String(v["proj"]) in ["flat", "globe"]:
+		main.set_thematic_projection(String(v["proj"]))
 	var map := clampi(int(v.get("map", 0)), 0, Globe.SOCIETY + Globe.SOCIETY_VIEWS.size() - 1)
 	if main.globe.overlay != map:
 		main.set_overlay(map)
@@ -87,6 +94,8 @@ static func go(main: Node, v: Dictionary) -> void:
 	main.rig.frame_lat_lon(v["lat"], v["lon"], float(v["km"]) / planet_km(main), deg_to_rad(v["heading"]), deg_to_rad(v["tilt"]))
 	main.rig.side = clampf(float(v.get("side", 0.0)), -0.9, 0.9)
 	main.rig.side_goal = main.rig.side
+	if main.flat_map_active():
+		main.flat_map.frame(MapProjection.lat_lon_to_dir(deg_to_rad(float(v["lat"])), deg_to_rad(float(v["lon"]))), float(v["km"]) / planet_km(main))
 	if v.has("clouds"):
 		main.air.take_pose(v["clouds"])
 

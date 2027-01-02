@@ -311,3 +311,68 @@ TEST_CASE("the silt at the head of a delta lies along its river, with no cliff r
         }
     }
 }
+
+TEST_CASE("A river's course goes round water that is not its own") {
+    const std::vector<courses::Point> straight{{0.0, 0.0}, {10.0, 0.0}, {20.0, 0.0}, {30.0, 0.0}};
+    const auto pond = [](double x, double y, double radius) {
+        return [=](const courses::Point &p) { return radius - std::hypot(p.x - x, p.y - y); };
+    };
+    const auto wet_km = [](const std::vector<courses::Point> &line, const auto &shore) {
+        double most = -1e9;
+        for (const courses::Point &p : line) most = std::max(most, shore(p));
+        return most;
+    };
+    SUBCASE("to the nearer side, and ends where it did") {
+        const auto shore = pond(15.0, 1.0, 2.5);
+        const auto line = courses::around_water(straight, 0.0, 30.0, 0.2, shore);
+        CHECK(wet_km(line, shore) <= -0.2);
+        CHECK(line.front().y == 0.0);
+        CHECK(line.back().x == 30.0);
+        CHECK(line.back().y == 0.0);
+        for (const courses::Point &p : line) CHECK(p.y <= 1e-9);  // the pond lies to the other side
+        for (size_t i = 1; i < line.size(); ++i) CHECK(std::hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y) < 1.0);
+    }
+    SUBCASE("dry already, or wet only where it may be, it is left alone") {
+        CHECK(courses::around_water(straight, 0.0, 30.0, 0.2, pond(15.0, 9.0, 2.5)).size() == straight.size());
+        CHECK(courses::around_water(straight, 0.0, 25.0, 0.2, pond(30.0, 0.0, 2.5)).size() == straight.size());
+    }
+    SUBCASE("with no way round in reach it goes on as it did") {
+        const auto line = courses::around_water(straight, 0.0, 30.0, 0.2, pond(15.0, 0.0, 14.0));
+        CHECK(line.size() == straight.size());
+    }
+}
+
+TEST_CASE("The floor of a river's channel never rises on its way past a waterfall") {
+    const World w(300.0f);
+    int inland = -1;
+    for (int c = 0; c < w.grid->cell_count() && inland < 0; ++c) {
+        bool dry = w.elevation[c] > 0.0f;
+        for (int j = w.grid->neighbor_begin(c); j < w.grid->neighbor_end(c); ++j) dry = dry && w.elevation[w.grid->neighbor(j)] > 0.0f;
+        if (dry) inland = c;
+    }
+    REQUIRE(inland >= 0);
+    const Vec3 up = w.grid->center(inland);
+    const Vec3 east = normalize(cross(std::abs(up.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, up)), north = cross(up, east);
+    constexpr double kDrop = 60.0;
+    const DrawnLand land(*w.grid, w.elevation, 11, kR, 0.0, [&](const Vec3 &d) {
+        const double x = dot(d, east) * kR, y = dot(d, north) * kR;
+        ChannelSample out;
+        out.half_km = 0.1;
+        out.bank_km = std::abs(y) - out.half_km;
+        out.bed_m = 150.0 - 2.0 * x - (x >= 3.0 ? kDrop : 0.0);
+        if (std::abs(x) < 3.0) {
+            out.fall_m = kDrop;
+            out.fall_km = x;
+        }
+        return out;
+    });
+    const auto floor = [&](double x) { return land.at(normalize(up + east * (x / kR))).height_m; };
+    double before = floor(-5.0);
+    for (double x = -4.98; x <= 5.0; x += 0.02) {
+        const double here = floor(x);
+        INFO(x << " km past the lip");
+        CHECK(here <= before + 0.01);
+        before = here;
+    }
+    CHECK(floor(-0.5) - floor(0.5) > 0.7 * kDrop);
+}

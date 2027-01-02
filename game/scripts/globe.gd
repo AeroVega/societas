@@ -779,6 +779,7 @@ static func is_society(index: int) -> bool:
 func set_overlay(index: int) -> void:
 	if index != overlay:
 		_set_surface("society_map_view", -1)
+		_set_surface("hardship_focus", Vector3.ZERO)
 	overlay = clampi(index, 0, SOCIETY + SOCIETY_VIEWS.size() - 1)
 	var want_smooth := _sh_smooth_true if overlay == 0 else _sh_smooth_full
 	if _smooth_material.shader != want_smooth:

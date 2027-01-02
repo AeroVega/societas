@@ -474,7 +474,9 @@ func show_powers(on: bool) -> void:
 
 # 0 the planet, 1 a region, 2 a place.
 func scale_now() -> int:
-	var d: float = main.rig.destination_dist()
+	var d: float = main.view_dist() if main.flat_map_active() else main.rig.destination_dist()
+	if main.is_thematic():
+		return 0 if d > 0.5 else 1
 	return 0 if d > 0.5 else (1 if d * _planet_km() > 12.0 else 2)
 
 
@@ -483,11 +485,11 @@ func _planet_km() -> float:
 
 
 # To the planet, the region or the place that is on view: what the open page is about, else what is under the
-# eye, else the nearest people.
+# eye, else the nearest people. Descending to Place explicitly returns to True colour for ground exploration.
 func go_scale(to: int) -> void:
 	_scale_shown = -1
 	var g: Dictionary = main.sim.get_group(place_shown()) if place_shown() >= 0 else {}
-	var eye: Vector3 = main.rig.destination().normalized()
+	var eye: Vector3 = main.view_target_dir().normalized() if main.flat_map_active() else main.rig.destination().normalized()
 	if g.is_empty() and (to == 2 or not main.sim.knows_place(eye)):
 		var best := -2.0
 		for other in main.groups():
@@ -496,17 +498,27 @@ func go_scale(to: int) -> void:
 				best = near
 				g = other
 	if to == 2:
+		if main.is_thematic():
+			main.set_overlay(0)
+			main.ui.flash("True colour — descending to %s" % (name_of(g) if not g.is_empty() else "the ground"))
 		if g.is_empty():
 			main.travel.to_land(eye)
 		else:
 			main.travel.to_town(g)
 	else:
-		main.travel.over(g["direction"] if not g.is_empty() else eye, PLANET if to == 0 else REGION)
+		var target_d := PLANET if to == 0 else (maxf(REGION, main.rig.thematic_min_dist) if main.is_thematic() else REGION)
+		main.travel.over(g["direction"] if not g.is_empty() else eye, target_d)
 
 
 func _sync_scale() -> void:
 	if not _scales.visible:
 		return
+	var thematic: bool = main.is_thematic()
+	var place_btn := _scales.get_child(2) as Button
+	var want_tip := "Switch to True colour and descend to the settlement on view, or the nearest" if thematic \
+		else "Down to the settlement on view, or the nearest"
+	if place_btn.tooltip_text != want_tip:
+		place_btn.tooltip_text = want_tip
 	var now := scale_now()
 	if now == _scale_shown:
 		return
@@ -960,6 +972,8 @@ func visit_change(c: Dictionary) -> void:
 # --- The view, kept and put back --------------------------------------------------------------------
 
 func pose() -> Dictionary:
+	if main.flat_map_active():
+		return {"at": main.flat_map.destination_dir(), "dist": main.flat_map.destination_dist(), "heading": 0.0, "tilt": 0.0, "side": 0.0, "held": false}
 	var rig: CameraRig = main.rig   # where it is going, not where it is
 	return {"at": rig.destination(), "dist": rig.destination_dist(), "heading": rig.destination_heading(), "tilt": rig.destination_tilt(), "side": rig.side_goal, "held": rig.held}
 
@@ -978,8 +992,11 @@ func restore_pose(p: Dictionary) -> void:
 		return
 	if _same_view(p):
 		return
-	var rig: CameraRig = main.rig
 	main.travel.forget()
+	if main.flat_map_active():
+		main.flat_map.fly_to(p["at"], float(p["dist"]))
+		return
+	var rig: CameraRig = main.rig
 	rig.fly_to(p["at"], float(p["dist"]), -1.0, float(p["side"]))
 	rig.held = p["held"]
 	rig.turn_to(float(p["heading"]), float(p["tilt"]))   # part of the flight: whatever breaks it off ends the turning too
@@ -1367,8 +1384,8 @@ class MapMarks extends Control:
 			all = all + [come]
 		# What is being followed carries its own words: a ring it stands in stays away.
 		var moving := Vector2.INF
-		if come.get("bare", false) and not main.rig.behind(come["at"].call()):
-			moving = main.rig.screen_point(come["at"].call())
+		if come.get("bare", false) and not main.is_point_behind(come["at"].call()):
+			moving = main.point_on_screen(come["at"].call())
 		for m in all:
 			var at := Vector3.ZERO
 			if m.has("at"):
@@ -1379,16 +1396,16 @@ class MapMarks extends Control:
 					continue
 				at = shell.site_of(g)
 				# Keep the locator through the descent, including delayed or rejected layouts.
-				if main.rig.held and not main.rig.flying() and come.get("group", -1) == g.id \
+				if not main.flat_map_active() and main.rig.held and not main.rig.flying() and come.get("group", -1) == g.id \
 						and main.rig.eye().distance_to(at) * main.travel._planet_km() < 0.08 \
 						and main.society_view.places.shelter_drawn(g.id):
 					continue
 			else:
 				var there: Vector3 = m["where"].call() if m.has("where") else m["direction"]
-				at = main.rig.surface_at(there.normalized())
-			if at == Vector3.ZERO or main.rig.behind(at):
+				at = there.normalized() if main.flat_map_active() else main.rig.surface_at(there.normalized())
+			if at == Vector3.ZERO or main.is_point_behind(at):
 				continue
-			var p: Vector2 = main.rig.screen_point(at)
+			var p: Vector2 = main.point_on_screen(at)
 			if not Rect2(Vector2.ZERO, size).grow(40.0).has_point(p):
 				continue
 			if not m.has("bare") and p.distance_to(moving) < 90.0:

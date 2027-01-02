@@ -7,7 +7,7 @@
 class_name RegionView
 extends Node3D
 
-const EXAGGERATION := 12.0     # relief close up (the globe uses 30 from orbit; CameraRig.exaggeration_at)
+const EXAGGERATION := 1.0     # relief close up: true to scale, the same number as buildable::kCloseRelief (from orbit 30; CameraRig.exaggeration_at)
 const MIN_DIST := CameraRig.MIN_DIST
 # Close detail comes on below CLOSE_IN over known land and goes off above
 # CLOSE_OUT (or over unknown land); haze, light and clouds follow distance.

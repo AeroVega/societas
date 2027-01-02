@@ -173,6 +173,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Comparing two builds
 
+- Check the first hash **after reopening** as well as the saved input. On `acaa28f2`, Level 8 refined seed 9 at year 750, saving again without stepping changed 21 bytes. The three changed doubles match `GroupEconomy::load` clamping imported stock to stock. Compare arms from the same reopened state and keep the uninterrupted run separate.
+
 - To compare histories between builds, load one save in each build's own `SimCore` headless, run on with `set_playtest(2, true, year)`, and digest people and record. Take one snapshot at the end: a snapshot every few ticks makes 30 years at a week a second take over eight minutes instead of five seconds.
 - Benchmark world hashes and target speeds must match. Wall-clock runs reach different years, so compare authoritative state in the fixed-year replay instead. A long frame crossing the warmup boundary can have empty phase counters. Keep its full wall time and leave attribution open.
 
@@ -188,6 +190,14 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Drawing and first-run stalls
 
+- Close up the land is drawn at its true height (`RegionView.EXAGGERATION`, `buildable::kCloseRelief`: change both or the flow test fails). What the land lacks at true scale cannot be seen from its picture at 12 times, where everything looks dramatic and houses stand on cliffs that are 3% slopes.
+- Measure before believing a picture of the land: `tools/settlement-shots.ps1 -Stage ground` counts places without room, steep roads, rising rivers and harbours under cliffs for a whole world, and runs headless too. `PlacesView.refused_log` says why a model was left out. Every harbour lost its warehouse and boathouse for months, and no picture said so.
+- The floor of a river's channel has one rule (`floored()` in `region.cpp`), and it must hold everywhere. It once stepped aside within 3 km of a waterfall, and that alone made most of the rivers that climbed. Courses and lakes were blamed first, because the survey named the place of a climb but not what it crossed; `rivers.over` in `ground.json` now says so.
+- A metre threshold in a ground shader may date from when the land stood 12 times too tall. Snow once covered anything 260 m above its surroundings, in warm country too. Tie such rules to the climate, and give `land_paint` (close) and `paint_far_land` (from about 9 to 46 km) the same one, or the colour changes as the view draws back.
+- Anything placed by a height above the sea in metres (`DRY_MIN_M`) needs room to move inland: on an ordinary beach 1.5 m of height is 15 to 90 m from the water.
+- A lake's shore lifts the ground up to 14 km round it, river channels included. Ask `DrawnLand::at` for the floor of a channel, never the river's own bed plus a guess.
+- `smoke_test.gd` is compiled before the autoloads exist: naming `RegionView` in it fails with "Identifier not found: Game". Ask `SimCore`, or put the check in `flow_test.gd`.
+- A loaded game holds the extension's DLL. SCons then fails at the copy with "Access is denied" after everything compiled, and the next run quietly uses the old one. Look for "done building targets".
 - Batch `SimCore.surface_points()` when many short paths go into one mesh. The sampler runs batches of at least 1,024 points in parallel. On the year-400 Dawn of Peoples save, batching 199 terrain calls into one and submitting packed arrays cut the overlay rebuild from 2.0 ms to 1.4 ms. The vertex and colour arrays matched exactly.
 
 - "Too many instances using shader instance variables" means the per-instance shader buffer is full. Every node whose material has instance uniforms holds 16 of its slots, drawn or not, and `places_view.gd` makes up to four nodes for each model. `buffer_size` in `project.godot` is 131072: 8,192 such nodes. Look for the message in a capture's error log after adding model families.
@@ -217,6 +227,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `RenderingServer.directional_soft_shadow_filter_set_quality` drops every built pipeline, even for an unchanged value.
 - A material with `ALPHA_ANTIALIASING_EDGE` is drawn after the air pass and ignores haze.
 - In a canvas shader, `COLOR` already holds the texture.
+- In Godot's `canvas_item` shaders (`flat_map.gdshader`), `fragment()` cannot use early `return` (use `if/else`), and `COLOR` writes sRGB directly while `globe_common.gdshaderinc` outputs linear-space colours (including `: source_color` uniforms): apply `to_srgb` so 2D flat maps match the 3D globe and legend ramps.
 - Close-up models and terrain are drawn about an anchor. Code that reads their buffers must add the node's position or the chunk's centre.
 - On wide terrain tiles, the height in `CUSTOM0.w` only places the waterline. Displace from the mesh vertex.
 - A value blended from a tile vertex's three cells draws its edge as a zigzag along the 30 km cells. Take water values from the water cells only, or land snow lies on the sea. A zigzag fixed in world scale points at cells; one that goes away up close points at the tile's vertex spacing.
@@ -248,7 +259,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `CAMERA_DIRECTION_WORLD` in a spatial shader points from the scene back toward the camera, so `dot(normal, -CAMERA_DIRECTION_WORLD)` puts a "rim" light over the whole front of a thing and washes its colour out. Use `(INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz` (`animal.gdshader`). `scenery_body.gdshaderinc` still has the old form in two places.
 - A noise built on `fract(sin(dot(cell, ...)) * 43758.5)` can give neighbouring cells different values for the corner they share, because the compiler folds the sum differently. It is invisible in colour and shows as rows of bright dots once a bump is taken from it. Hash whole numbers as integers (`h31` in `animal.gdshader`). A step in the height does the same: keep every edge a slope a few pixels wide (`laid` and `step_down` there). And never multiply the position a noise is read at by a number that varies over the skin, such as the length of the hair: where the number changes the noise is squeezed into lines. Read it at one size and vary its strength.
 - Snow or ice facing away from a low sun is lit only by the blue sky and draws navy. `beast.gdshader` gives the broken ice (`kind` 10) some light of its own on those faces.
-- To stand something on the ground, take the close surface only over known land; elsewhere the coarse one is what is drawn. Relief is drawn 12 times its height, so measure a distance to the camera with the drawn radius.
+- To stand something on the ground, take the close surface only over known land; elsewhere the coarse one is what is drawn. Relief is drawn at its true height close up and up to 30 times it from orbit (`CameraRig.exaggeration_at`), so measure a distance to the camera with the drawn radius.
 - `RiverMaskMirror` holds rivers that are not drawn: reaches through a lake, and the end of a reach past its mouth (`NearestDirHit::past`, 1 where nothing of it is left). Waders first stood in dry grass there.
 - Lake ice begins to show at about 0.06 of cover, long before a shader's word for "frozen".
 - What the snapshot of one planet worked out must not be drawn on the next. After a load, the river beds and lakes of the world before stood in the new land as spikes and pits for a second or two. Compare `Snapshot::planet_serial` before you use a kept result (`SimCore::drop_rivers_of_another_planet`).

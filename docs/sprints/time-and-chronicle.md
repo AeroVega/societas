@@ -63,6 +63,8 @@ On the development PC (Laconia). Other work was running on it at times, so treat
 - At a second a second, two pictures 3 s apart differed in 16% of pixels, the scene's clock ran 4.9 s and history advanced 1.5e-7 years (about 5 seconds).
 - Each of the ten speeds was run for 2 s with stops off. None stopped time. Up to 10 years a second each was within 4% of what was asked; 30 years a second reached 27.6.
 
+**Again with `main` merged in** (the flat thematic map and true-scale terrain): paused frames differed in 0.000% of pixels on the land and on the flat map; all ten speeds ran with no stops, 30 years a second reaching 29.0; opening a record event from a thematic layer stayed on the flat map at the event; 60 years with a still and a moving camera gave the same history. At 1 second a second the clock of the day shows, so a village may be in night.
+
 **Nothing is dropped by speed, and the camera changes nothing.**
 
 - Native tests: the same 60 years at a season, a year and 30 years a second give byte-identical societies, stepping while paused changes nothing, and the slowest speed advances history.

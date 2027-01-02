@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "sim_internal.h"
+#include "societas/sim/buildable.h"
 #include "societas/sim/lake_water.h"
 #include "societas/sim/region.h"
 
@@ -14,8 +15,8 @@ namespace societas_bindings {
 
 namespace {
 
-constexpr double kCloseRelief = 12.0;  // RegionView.EXAGGERATION: plots are judged on the ground as drawn
-constexpr double kNodeM = 24.0;        // the ground is read on a grid this fine; the drawn land is smooth between
+constexpr double kCloseRelief = core::buildable::kCloseRelief;  // plots are judged on the ground as drawn
+constexpr double kNodeM = core::buildable::kGridM;  // the ground is read on a grid this fine; the drawn land is smooth between
 constexpr double kDryM = 1.5;          // PlacesView.DRY_MIN_M
 constexpr int kShoreNodes = 4;         // a sea or lake shore is looked for this many nodes away
 constexpr double kNoWater = 1e6;
@@ -136,6 +137,10 @@ private:
 };
 
 }  // namespace
+
+std::unique_ptr<core::TownGround> ground_round(const core::Snapshot &s, const RiverMaskMirror *water, const Vector3 &site) {
+    return std::make_unique<DrawnGround>(s, water, site);
+}
 
 uint64_t PlacePlans::key_of(const core::Snapshot &s, const Vector3 &site, uint64_t ground) {
     uint64_t key = ground;

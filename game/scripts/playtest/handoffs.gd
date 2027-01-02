@@ -42,7 +42,7 @@ static func now(main: Node) -> Array:
 	by_height.call("Shadows' reach grows", main.LAND_CASCADES.x, main.LAND_CASCADES.y)
 	by_distance.call("Close detail: on below, off above", RegionView.CLOSE_IN, RegionView.CLOSE_OUT)
 	by_distance.call("Cloud shell thickens", RegionView.CLOSE_IN, RegionView.NEAR_TOP)
-	by_distance.call("Relief: 12 times to 30 times", CameraRig.EXAG_NEAR, CameraRig.EXAG_FAR)
+	by_distance.call("Relief: true height to %d times" % Globe.EXAGGERATION, CameraRig.EXAG_NEAR, CameraRig.EXAG_FAR)
 	by_height.call("Land's shadows fade out", main.ORBIT_SHADOWS.x, main.ORBIT_SHADOWS.y)
 	by_distance.call("Map glyphs to the globe's own", MapGlyphs.FAR_DIST.x, MapGlyphs.FAR_DIST.y)
 	by_distance.call("Terrain tiles to the globe's surface", RegionView.TILES_TO, RegionView.TILES_TO + RegionView.TILES_SLACK)

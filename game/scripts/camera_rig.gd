@@ -18,6 +18,13 @@ signal zoomed
 
 const MIN_DIST := 0.0000045     # about 29 m from the target on Earth
 const MAX_DIST := 5.0           # the whole planet with room around it
+# Thematic cartography zoom floor: thematic layers stay at regional/planetary map scale
+# (~765 km on Earth by default, settable within [510 km, 1910 km]); only True colour
+# unlocks the full continuous orbit-to-street range.
+const THEMATIC_MIN_DIST := 0.12
+const THEMATIC_MIN_FLOOR := 0.08
+const THEMATIC_MIN_CEIL := 0.30
+const THEMATIC_MIN_TILT := deg_to_rad(72.0)
 const MAX_LENS := 9.0            # as low as the eye goes, the wheel narrows the view up to so many times: a hare is seen from where an ox was
 const MIN_NEAR := 0.000001     # about 6 m, inside the floating-origin region
 const FILM_CLEAR := 0.7        # a flight keeps this share of its height over the place looked at above the land under it
@@ -38,7 +45,7 @@ const TILT_FLAT_DIST := 0.6
 # TILT_FREE_TOP, so from orbit the planet always sits in the middle.
 const TILT_FREE_DIST := 0.3
 const TILT_FREE_TOP := 0.6
-# The relief's exaggeration: the patch's (12) below EXAG_NEAR, the globe's (30)
+# The relief's exaggeration: the patch's (1, its true height) below EXAG_NEAR, the globe's (30)
 # above EXAG_FAR. Everything placed close up stands at the patch's.
 const EXAG_NEAR := 0.2
 const EXAG_FAR := 0.42
@@ -85,6 +92,8 @@ var side_goal := 0.0
 
 var lens := 1.0                 # how many times the view is narrowed (1: the distance's own)
 var _lens_goal := 1.0
+var thematic_min_dist := THEMATIC_MIN_DIST
+var _last_thematic_limit_ms := -10000
 var _target_dist := 2.2
 var _t := _dnorm(PackedFloat64Array([0.0, 0.26, 0.97]))
 var _goal := _t                 # where a zoom toward the pointer is taking the target
@@ -149,7 +158,34 @@ static func tilt_weight(d: float) -> float:
 	return 1.0 - smoothstep(TILT_FREE_DIST, TILT_FREE_TOP, d)
 
 
+func set_thematic_min_dist(d: float) -> void:
+	thematic_min_dist = clampf(d, THEMATIC_MIN_FLOOR, THEMATIC_MIN_CEIL)
+	if main != null and main.is_thematic():
+		_target_dist = maxf(_target_dist, thematic_min_dist)
+		if main.flat_map_active():
+			main.flat_map._scale_goal = minf(main.flat_map._scale_goal, main.flat_map.max_scale())
+			main.flat_map.zoom_scale = minf(main.flat_map.zoom_scale, main.flat_map.max_scale())
+
+
+func _is_thematic() -> bool:
+	return main != null and main.has_method("is_thematic") and main.is_thematic()
+
+
+func _notify_thematic_limit() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_thematic_limit_ms < 3500:
+		return
+	_last_thematic_limit_ms = now
+	if main != null and main.ui != null:
+		var km := roundi(thematic_min_dist * float(main.state.get("params", {}).get("radius_km", 6371.0)))
+		main.ui.flash(Controls.text("Thematic maps stop at regional scale (~%s km) · {map_view_1} returns to True colour for ground view" % Part2Hud.num(km)))
+		if main.ui.layers != null:
+			main.ui.layers.pulse_zoom_limit()
+
+
 func tilt_at(d: float) -> float:
+	if _is_thematic():
+		return clampf(auto_tilt(d) + tilt_bias * tilt_weight(d), THEMATIC_MIN_TILT, MAX_TILT)
 	# At street level the bottom of the near plane can cut through the
 	# ground. Keep that edge above the tangent plane through the target.
 	var half_height := MIN_NEAR * tan(deg_to_rad(fov_at(d) * 0.5))
@@ -178,11 +214,10 @@ static func fov_at(d: float) -> float:
 	return lerpf(46.0, 40.0, smoothstep(log(0.004), log(0.1), log(maxf(d, 1e-6))))
 
 
-# How low the camera may come over a place: walking height anywhere. Terrain streams
-# over all land, known or not (RegionView); what the people know only decides what
-# stands on it, so nothing keeps the player's eye up.
+# How low the camera may come over a place: walking height in True colour;
+# regional cartographic floor in thematic layers.
 func min_dist_at(_dir: Vector3) -> float:
-	return MIN_DIST
+	return thematic_min_dist if _is_thematic() else MIN_DIST
 
 
 # --- Moving the view -------------------------------------------------------------------
@@ -245,12 +280,35 @@ func _tilt_to(want: float) -> void:
 # The wheel: closer (positive steps) or further, toward the point at `toward`
 # (a unit vector on the ground; ZERO zooms on the middle of the view).
 func zoom(steps: float, toward := Vector3.ZERO) -> void:
+	var thematic := _is_thematic()
+	var min_allowed := thematic_min_dist if thematic else MIN_DIST
 	if held and flying():   # on its way still: it ends nearer or farther
-		_fly["l1"] = clampf(float(_fly["l1"]) + steps * log(HELD_STEP), log(MIN_DIST), log(MAX_DIST))
+		_fly["l1"] = clampf(float(_fly["l1"]) + steps * log(HELD_STEP), log(min_allowed), log(MAX_DIST))
 		return
 	_stop_flight()
 	var from := _target_dist
 	var lowest := min_dist_at(_vec(_goal))
+	if thematic:
+		_lens_goal = 1.0
+		if steps > 0.0 and from <= lowest * 1.005:
+			_target_dist = maxf(_target_dist, lowest)
+			_notify_thematic_limit()
+			return
+		var next_d := clampf(_target_dist * pow(HELD_STEP if held else ZOOM_STEP, steps), lowest, MAX_DIST)
+		if steps > 0.0 and next_d <= lowest * 1.005 and from > lowest * 1.005:
+			_notify_thematic_limit()
+		_target_dist = next_d
+		if _target_dist != from:
+			zoomed.emit()
+		if toward != Vector3.ZERO and not held and _target_dist != from:
+			var share := 1.0 - _target_dist / from
+			if share < 0.0:
+				share *= 1.0 - smoothstep(0.4, 1.2, _target_dist)
+			var to := _dnorm(_dvec(toward))
+			var a := _dangle(_goal, to)
+			if a > 1e-12 and a < 1.2:
+				_goal = _drotate(_goal, _dnorm(_dcross(_goal, to)), clampf(a * share, -0.6, 0.6))
+		return
 	if (steps > 0.0 and from <= lowest * 1.0001) or (steps < 0.0 and _lens_goal > 1.0):
 		_lens_goal = clampf(_lens_goal / pow(ZOOM_STEP, steps), 1.0, MAX_LENS)
 		if toward != Vector3.ZERO and not held and steps > 0.0 and lens < MAX_LENS * 0.98:
@@ -295,7 +353,7 @@ func frame(at: Vector3, d: float, new_heading: float, new_tilt := NAN) -> void:
 	side_goal = 0.0
 	_t = _dnorm(_dvec(at))
 	_goal = _t
-	dist = clampf(d, MIN_DIST, MAX_DIST)
+	dist = clampf(d, min_dist_at(at), MAX_DIST)
 	_target_dist = dist
 	heading = new_heading
 	if not is_nan(new_tilt):
@@ -341,7 +399,8 @@ func fly_to(direction: Vector3, to_dist: float, seconds := -1.0, to_side := 0.0,
 	held = false
 	var pace := _pace()
 	var to := direction.normalized()
-	var d1 := clampf(to_dist, minf(min_dist_at(to), _target_dist), MAX_DIST)
+	var floor_d := min_dist_at(to)
+	var d1 := clampf(to_dist, floor_d if _is_thematic() else minf(floor_d, _target_dist), MAX_DIST)
 	if main and main.playtest:
 		main.playtest.flew(to, d1, UiMotion.reduced())
 	var d0 := dist
@@ -585,6 +644,8 @@ func focus_on(direction: Vector3, new_distance: float, seconds := -1.0) -> void:
 # --- Each frame ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if main != null and main.has_method("flat_map_active") and main.flat_map_active():
+		return
 	if not _driven.is_empty():
 		_apply(delta)
 		return
@@ -625,8 +686,10 @@ func _process(delta: float) -> void:
 				held = kept
 	else:
 		var k := 1.0 - exp(-FOLLOW_RATE * delta)
-		# Panning off the detailed land, the camera rises to the globe's own detail.
+		# Panning off the detailed land, or entering a thematic map, lifts the camera to its floor.
 		_target_dist = maxf(_target_dist, min_dist_at(target))
+		if _is_thematic():
+			_lens_goal = 1.0
 		lens = exp(lerpf(log(lens), log(_lens_goal), k))
 		if absf(lens - _lens_goal) < 0.001:
 			lens = _lens_goal
@@ -682,7 +745,7 @@ func _apply(delta := -1.0) -> void:
 	if main and main.globe:
 		var exag := exaggeration_at(dist)
 		# Small steps are skipped, but the ends are always reached exactly: what is
-		# placed close up must stand on the patch's own relief, not 12.002.
+		# placed close up must stand on the patch's own relief, not 1.002.
 		var at_end := exag == RegionView.EXAGGERATION or exag == Globe.EXAGGERATION
 		if absf(exag - _exaggeration_sent) > 0.01 or (at_end and exag != _exaggeration_sent):
 			_exaggeration_sent = exag

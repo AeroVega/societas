@@ -1908,7 +1908,8 @@ func _process_body() -> void:
 	# Sprint 12 (review F6.6): a still pointer over an unchanged world needs no
 	# new tip, paused or not; while time runs or camera glides, throttle hover queries.
 	var cam := get_viewport().get_camera_3d()
-	var view: Transform3D = cam.global_transform if cam != null else Transform3D()
+	var view: Transform3D = Transform3D(Basis.IDENTITY, Vector3(main.flat_map.center_lon, main.flat_map.view_y, main.flat_map.zoom_scale)) \
+		if main.flat_map_active() else (cam.global_transform if cam != null else Transform3D())
 	var unchanged: bool = mouse == _last_mouse and main._version == _tip_version and view == _tip_view
 	var now_ms := Time.get_ticks_msec()
 	var throttle_ms := 150 if view != _tip_view else 400

@@ -1,4 +1,5 @@
 #include "societas/sim/globe_mesh.h"
+#include "societas/util/parallel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -98,33 +99,37 @@ MapLookup build_map_lookup(const HexGrid &grid, int width, int height) {
     const size_t px = static_cast<size_t>(width) * height;
     m.cells.assign(px * 3, 0);
     m.weights.assign(px * 3, 0.0f);
-    for (int y = 0; y < height; ++y) {
-        const double lat = kPi / 2.0 - (y + 0.5) / height * kPi;
-        for (int x = 0; x < width; ++x) {
-            const double lon = -kPi + (x + 0.5) / width * 2.0 * kPi;
-            const Vec3 d{std::cos(lat) * std::cos(lon), std::cos(lat) * std::sin(lon), std::sin(lat)};
-            const int p = grid.cell_at(d);
-            const size_t o = 3 * (static_cast<size_t>(y) * width + x);
-            m.cells[o] = m.cells[o + 1] = m.cells[o + 2] = p;
-            m.weights[o] = 1.0f;
-            // The smooth globe's triangles around p join it to each pair of
-            // consecutive neighbours.
-            const int b = grid.neighbor_begin(p), cnt = grid.neighbor_count(p);
-            for (int k = 0; k < cnt; ++k) {
-                const int q = grid.neighbor(b + k), r = grid.neighbor(b + (k + 1) % cnt);
-                double w[3];
-                if (!map_barycentric(d, grid.center(p), grid.center(q), grid.center(r), w)) continue;
-                double sum = 0.0;
-                for (double &v : w) { v = std::max(0.0, v); sum += v; }
-                const int ids[3] = {p, q, r};
-                for (int i = 0; i < 3; ++i) {
-                    m.cells[o + i] = ids[i];
-                    m.weights[o + i] = static_cast<float>(w[i] / sum);
+    parallel_for(height, parallel_threads(), [&](int y0, int y1) {
+        for (int y = y0; y < y1; ++y) {
+            const double lat = kPi / 2.0 - (y + 0.5) / height * kPi;
+            const double cos_lat = std::cos(lat);
+            const double sin_lat = std::sin(lat);
+            for (int x = 0; x < width; ++x) {
+                const double lon = -kPi + (x + 0.5) / width * 2.0 * kPi;
+                const Vec3 d{cos_lat * std::cos(lon), cos_lat * std::sin(lon), sin_lat};
+                const int p = grid.cell_at(d);
+                const size_t o = 3 * (static_cast<size_t>(y) * width + x);
+                m.cells[o] = m.cells[o + 1] = m.cells[o + 2] = p;
+                m.weights[o] = 1.0f;
+                // The smooth globe's triangles around p join it to each pair of
+                // consecutive neighbours.
+                const int b = grid.neighbor_begin(p), cnt = grid.neighbor_count(p);
+                for (int k = 0; k < cnt; ++k) {
+                    const int q = grid.neighbor(b + k), r = grid.neighbor(b + (k + 1) % cnt);
+                    double w[3];
+                    if (!map_barycentric(d, grid.center(p), grid.center(q), grid.center(r), w)) continue;
+                    double sum = 0.0;
+                    for (double &v : w) { v = std::max(0.0, v); sum += v; }
+                    const int ids[3] = {p, q, r};
+                    for (int i = 0; i < 3; ++i) {
+                        m.cells[o + i] = ids[i];
+                        m.weights[o + i] = static_cast<float>(w[i] / sum);
+                    }
+                    break;
                 }
-                break;
             }
         }
-    }
+    }, 16);
     return m;
 }
 

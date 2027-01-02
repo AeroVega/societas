@@ -312,15 +312,17 @@ func _draw() -> void:
 		return
 	if view.main.interface_hidden:
 		return
-	var rig: CameraRig = view.main.rig
-	var dist: float = rig.dist
-	var scale_mode := "planetary" if dist > PLANETARY_DIST else ("settlement" if dist <= SETTLEMENT_DIST else "regional")
+	var main: Node = view.main
+	var rig: CameraRig = main.rig
+	var flat: bool = main.flat_map_active()
+	var dist: float = main.view_dist()
+	var scale_mode := "planetary" if dist > PLANETARY_DIST else ("settlement" if (not flat and dist <= SETTLEMENT_DIST) else "regional")
 	var bounds := Rect2(Vector2.ZERO, size).grow(60.0)
 	var reduced := UiMotion.reduced()
 	var pulse := 0.5 if reduced else (0.5 + 0.5 * sin(Time.get_ticks_msec() / 420.0))
 
 	# 1. Draw arcs and recorded paths.
-	var cam_target: Vector3 = rig.target.normalized()
+	var cam_target: Vector3 = main.view_target_dir().normalized()
 	for arc in _arcs:
 		var pts3: PackedVector3Array = arc["points"]
 		if pts3.size() < 2:
@@ -341,7 +343,12 @@ func _draw() -> void:
 		var width := (3.0 if primary else 2.2) if recorded else (2.5 if primary else 1.8)
 		if scale_mode == "settlement":
 			alpha *= 0.75
-		if recorded:
+		if flat:
+			if recorded:
+				_draw_solid_path_flat(main.flat_map, pts3, Color(col, alpha), width, bounds)
+			else:
+				_draw_dashed_arc_flat(main.flat_map, pts3, Color(col, alpha), width, bounds)
+		elif recorded:
 			_draw_solid_path(rig, pts3, Color(col, alpha), width, bounds)
 		else:
 			_draw_dashed_arc(rig, pts3, Color(col, alpha), width, bounds)
@@ -359,9 +366,9 @@ func _draw() -> void:
 
 	for p in sorted_pins:
 		var anchor: Vector3 = p["anchor"]
-		if anchor == Vector3.ZERO or rig.behind(anchor):
+		if anchor == Vector3.ZERO or main.is_point_behind(anchor):
 			continue
-		var sp: Vector2 = rig.screen_point(anchor)
+		var sp: Vector2 = main.point_on_screen(anchor)
 		if not bounds.has_point(sp):
 			continue
 		var role := String(p["role"])
@@ -421,12 +428,12 @@ func _draw() -> void:
 
 		if role != "subject" and role != "subject_ruin" and safe_rect.has_point(sp):
 			_hits.append({"rect": Rect2(sp - Vector2(rad + 5.0, rad + 5.0), Vector2((rad + 5.0) * 2.0, (rad + 5.0) * 2.0)),
-				"kind": String(p["kind"]), "id": int(p["id"])})
+				"kind": String(p["kind"]), "id": p["id"]})
 		label_candidates.append({"pin": p, "pos": sp, "rad": rad})
 
 	# 3. Draw focused timeline event reticle.
-	if _focus_anchor != Vector3.ZERO and not rig.behind(_focus_anchor):
-		var fp: Vector2 = rig.screen_point(_focus_anchor)
+	if _focus_anchor != Vector3.ZERO and not main.is_point_behind(_focus_anchor):
+		var fp: Vector2 = main.point_on_screen(_focus_anchor)
 		if bounds.has_point(fp):
 			var r := 18.0 + 3.0 * pulse
 			draw_arc(fp, r, 0.0, TAU, 36, Color(INK, 0.82), 5.0, true)
@@ -451,7 +458,7 @@ func _draw() -> void:
 		if box.size.x > 0.0:
 			drawn_labels += 1
 			if String(p["role"]) not in ["subject", "subject_ruin"]:
-				_hits.append({"rect": box, "kind": String(p["kind"]), "id": int(p["id"])})
+				_hits.append({"rect": box, "kind": String(p["kind"]), "id": p["id"]})
 
 	# 5. At settlement scale, show a quiet directional pointer when the origin lies beyond the local valley.
 	if scale_mode == "settlement" and _origin_dir != Vector3.ZERO and _origin_name != "":
@@ -471,6 +478,72 @@ func _draw() -> void:
 			draw_style_box(UiTheme._box(Color(ShellTheme.SURFACE, 0.94), Color(GOLD, 0.58), 5, 0), pill)
 			var ty := pill.position.y + h * 0.5 + (font.get_ascent(fs) - font.get_descent(fs)) * 0.5
 			draw_string(font, Vector2(pill.position.x + 12.0, ty), note, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, GOLD_BRIGHT)
+
+
+# Seam-split solid path in 2D Equal Earth map coordinates (never streaks across +-180 deg).
+func _draw_solid_path_flat(flat: FlatMapView, pts3: PackedVector3Array, col: Color, width: float, bounds: Rect2) -> void:
+	for seg in MapProjection.split_polyline(pts3, flat.center_lon):
+		var seg_pts := PackedVector2Array()
+		for xy in seg:
+			seg_pts.append(flat.map_to_screen(xy))
+		if seg_pts.size() >= 2:
+			draw_polyline(seg_pts, Color(INK, col.a * 0.85), width + 3.0, true)
+			draw_polyline(seg_pts, col, width, true)
+			var mid_i := seg_pts.size() / 2
+			if mid_i > 0 and mid_i < seg_pts.size() and bounds.has_point(seg_pts[mid_i]):
+				var a := seg_pts[mid_i - 1]
+				var b := seg_pts[mid_i]
+				if a.distance_to(b) > 4.0:
+					var d := a.direction_to(b)
+					var tip := a.lerp(b, 0.5)
+					var head := PackedVector2Array([tip - d.rotated(0.55) * 9.0, tip, tip - d.rotated(-0.55) * 9.0])
+					draw_polyline(head, Color(INK, col.a * 0.85), 4.5, true)
+					draw_polyline(head, col, 2.0, true)
+
+
+# Seam-split dashed endpoint arc in 2D Equal Earth map coordinates.
+func _draw_dashed_arc_flat(flat: FlatMapView, pts3: PackedVector3Array, col: Color, width: float, bounds: Rect2) -> void:
+	const DASH_PX := 11.0
+	const GAP_PX := 8.0
+	for seg in MapProjection.split_polyline(pts3, flat.center_lon):
+		var screen_pts := PackedVector2Array()
+		for xy in seg:
+			screen_pts.append(flat.map_to_screen(xy))
+		var accum := 0.0
+		var drawing := true
+		var arrow_pos := Vector2.ZERO
+		var arrow_dir := Vector2.ZERO
+		var mid_idx := screen_pts.size() / 2
+		for i in screen_pts.size() - 1:
+			var a := screen_pts[i]
+			var b := screen_pts[i + 1]
+			var seg_len := a.distance_to(b)
+			if seg_len < 0.5:
+				continue
+			if not bounds.has_point(a) and not bounds.has_point(b):
+				continue
+			var dir := (b - a) / seg_len
+			if i == mid_idx:
+				arrow_pos = a.lerp(b, 0.5)
+				arrow_dir = dir
+			var pos := 0.0
+			while pos < seg_len:
+				var limit := DASH_PX if drawing else GAP_PX
+				var step := minf(limit - accum, seg_len - pos)
+				if drawing and step > 0.5:
+					var p0 := a + dir * pos
+					var p1 := a + dir * (pos + step)
+					draw_line(p0, p1, Color(INK, col.a * 0.68), width + 1.8, true)
+					draw_line(p0, p1, col, width, true)
+				pos += step
+				accum += step
+				if accum >= limit - 0.01:
+					accum = 0.0
+					drawing = not drawing
+		if arrow_dir != Vector2.ZERO and bounds.has_point(arrow_pos):
+			var head := PackedVector2Array([arrow_pos - arrow_dir.rotated(0.56) * 8.5, arrow_pos, arrow_pos - arrow_dir.rotated(-0.56) * 8.5])
+			draw_polyline(head, Color(INK, col.a * 0.85), 4.0, true)
+			draw_polyline(head, col, 1.9, true)
 
 
 func _draw_solid_path(rig: CameraRig, pts3: PackedVector3Array, col: Color, width: float, bounds: Rect2) -> void:

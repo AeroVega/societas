@@ -72,7 +72,7 @@ func _build_cards() -> void:
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.toggle_mode = true
 		card.button_group = group
-		card.pressed.connect(func(): select(i, true))
+		card.pressed.connect(func(): select(i, false))
 		grid.add_child(card)
 		_cards.append(card)
 		var inset := VBoxContainer.new()
@@ -123,6 +123,8 @@ func reset() -> void:
 	readings = []
 	_before = []
 	_cause.text = ""
+	if main != null and main.globe != null:
+		main.globe._set_surface("hardship_focus", Vector3.ZERO)
 	for gauge in _gauges:
 		gauge.update_value(-1.0, "—")
 	for card in _cards:
@@ -171,14 +173,11 @@ func open_layer() -> void:
 	_apply_layer()
 
 
-func select(index: int, focus: bool) -> void:
+func select(index: int, _focus := false) -> void:
 	if index < 0 or index >= readings.size():
 		return
 	selected = index
 	main.set_overlay(Globe.HARDSHIPS)
-	var at: Vector3 = readings[index]["direction"]
-	if focus and at != Vector3.ZERO and readings[index]["score"] > 0.0:
-		main.show_place(at, main.rig.target_distance)
 
 
 func _refresh_maps() -> void:
@@ -208,7 +207,7 @@ func _apply_layer() -> void:
 	var row: Dictionary = readings[selected]
 	_cards[selected].set_pressed_no_signal(main.globe.overlay == Globe.HARDSHIPS)
 	_cause.text = "%s\n%s" % [row["cause"], row["place"]]
-	main.globe.set_hardship_map(_textures[selected], row["direction"] if row["score"] > 0.0 else Vector3.ZERO, selected)
+	main.globe.set_hardship_map(_textures[selected], Vector3.ZERO, selected)
 
 
 static func time_text(years: float) -> String:
