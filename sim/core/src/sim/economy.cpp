@@ -17,6 +17,7 @@
 #include "societas/util/rng.h"
 #include "societas/util/thread_scratch.h"
 #include "society_internal.h"
+#include "stock.h"
 
 namespace societas {
 
@@ -364,17 +365,6 @@ double food_stock(const Group &g) {
 
 constexpr int kFoodKinds[4] = {kGrain, kLivestock, kFish, kWild};
 
-void sync_imported_shrink(Group &g, int k, double old_stock) {
-    if (old_stock <= 1e-12 || g.econ.stock[k] <= 0.0) {
-        g.econ.flow.imported_stock[k] = 0.0;
-        return;
-    }
-    if (g.econ.stock[k] < old_stock) {
-        g.econ.flow.imported_stock[k] =
-            std::clamp(g.econ.flow.imported_stock[k] * (g.econ.stock[k] / old_stock), 0.0, g.econ.stock[k]);
-    }
-}
-
 }  // namespace
 
 void econ_begin_season(Group &g) {
@@ -472,8 +462,7 @@ void econ_take(Group &g, double amount, bool eaten) {
     for (const int k : kFoodKinds) {
         const double before = g.econ.stock[k];
         const double t = before * f;
-        g.econ.stock[k] = std::max(0.0, before - t);
-        sync_imported_shrink(g, k, before);
+        consume_stock(g, k, t);
         if (eaten) {
             g.econ.year.used[k] += t;
             g.econ.flow.season_used[k] += t;
@@ -776,14 +765,7 @@ void econ_crafts(Ctx &x, Group &g) {
 // A new village takes its share of the old one's goods, and its habits.
 void econ_split(Group &from, Group &to, double share) {
     for (int k = 0; k < kKinds; ++k) {
-        const double t = from.econ.stock[k] * share;
-        const double t_imp = std::min(t, from.econ.flow.imported_stock[k] * share);
-        from.econ.stock[k] -= t;
-        from.econ.flow.imported_stock[k] = std::max(0.0, from.econ.flow.imported_stock[k] - t_imp);
-        from.econ.year.other[k] -= t;
-        to.econ.stock[k] += t;
-        to.econ.flow.imported_stock[k] = std::min(to.econ.stock[k], to.econ.flow.imported_stock[k] + t_imp);
-        to.econ.year.other[k] += t;
+        transfer_share(from, to, k, share);
     }
     to.econ.flow.season_start_stock = to.econ.stock;
     to.econ.salt_met = from.econ.salt_met;

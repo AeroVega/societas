@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "society_internal.h"
+#include "stock.h"
 
 namespace societas {
 namespace civic {
@@ -199,7 +200,7 @@ void keep_works(float &served, float &condition, bool wanted, double target, boo
 
 double burn(Group &g, double want) {
     const double take = std::clamp(g.econ.stock[economy::kTimber], 0.0, want);
-    g.econ.stock[economy::kTimber] -= take;
+    detail::consume_stock(g, economy::kTimber, take);
     return take;
 }
 
