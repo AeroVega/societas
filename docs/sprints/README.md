@@ -30,6 +30,7 @@ None of these is active. They hold playtest evidence and ideas to draw on.
 
 Most were written for the earlier game and several still awaited Connie's verdict when the direction changed. What they say of the world, its look and its history holds. What they say of Mana, Acumen and decisions describes the retired management layer.
 
+- [Land, towns and roads that fit together](terrain-believability.md): the land at its true height close up, river beds that never rise, and one set of rules for where towns, roads and harbours can stand, with a survey that checks a whole world, matched pictures and what remains.
 - [The baseline](research-baseline.md) measures 30 worlds under the Phase 8 rules: where development stalls, a proposed scorecard, and what Connie is asked to decide.
 - [Farming, migration and the screening funnel](farming-migration-screening.md) tries two existing numbers on the research station: what changes, and whether it carries to the game's own planet.
 - [The Dawn of Peoples](dawn-of-peoples.md) is an experimental model of the first centuries, off in the game: people live from the ground they can walk to, part for five reasons that add up, settle over a generation and take up gardens only while they pay. It has a playable demonstration and a Level 8 study of 30 seeds.

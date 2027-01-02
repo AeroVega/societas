@@ -398,6 +398,10 @@ public:
     godot::Dictionary build_river_geometry(int64_t serial, double planet_km, const godot::Vector3 &cam_target,
                                            double window_km);
     godot::Dictionary survey_rivers() const;
+    godot::Dictionary survey_ground() const;  // (ground_survey.cpp)
+    // Where a harbour lies for a place at `from` whose sea is towards `sea` (sim/shore_site.h). Empty: nowhere.
+    godot::Dictionary find_shore(const godot::Vector3 &from, const godot::Vector3 &sea) const;
+    static double close_relief();  // how many times its height the land is drawn close up (buildable::kCloseRelief)
     godot::Array waterfalls_near(const godot::Vector3 &dir, double within_km) const;
     godot::Dictionary dry_bed(const godot::PackedVector3Array &districts, double flow_km3) const;
     godot::Dictionary prepare_river_gpu_window(const godot::Vector3 &cam_target, double planet_km,
