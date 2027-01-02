@@ -125,6 +125,9 @@ struct WildlifeStage {
     std::array<int, wild::kSpecies> wild_model, kept_model;
     std::unordered_map<uint64_t, Herd> herds;
     double clock = 0.0, gathered = -1e9;
+    // Added to the clock for looking about (who is near, what to try placing again), so that both go on
+    // while time is stopped. It grows only then.
+    double waited = 0.0;
     Vector3 gathered_at;
     int grid_generation = -1;
     uint64_t planet = 0;
@@ -885,6 +888,8 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
     g.exag = exaggeration;
     dt = std::clamp(dt, 0.0, 0.1);
     g.clock += dt;
+    if (dt <= 0.0) g.waited += 1.0 / 60.0;
+    const double looked = g.clock + g.waited;
     const double sea = s.params.ocean_level_m, scale = exaggeration / g.R_m;
 
     // The nearest river that has water to see: past its mouth a river is on the map, and nothing of it is drawn.
@@ -911,8 +916,8 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
 
     const core::Vec3 eye = step.eye, below = core::normalize(eye);
     // --- Who is about -------------------------------------------------------------------------------------
-    if (g.clock - g.gathered > 0.4 || (eye_v - g.gathered_at).length() * g.R_m > 60.0) {
-        g.gathered = g.clock;
+    if (looked - g.gathered > 0.4 || (eye_v - g.gathered_at).length() * g.R_m > 60.0) {
+        g.gathered = looked;
         g.gathered_at = eye_v;
         std::unordered_set<uint64_t> here;
         const Spot ground = spot(below, false);
@@ -955,14 +960,14 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
                     here.insert(c.key);
                     if (was != g.herds.end()) {
                         was->second.leaving = false;
-                        if (was->second.set || g.clock < was->second.retry) continue;
+                        if (was->second.set || looked < was->second.retry) continue;
                     }
                     Herd &h = g.herds[c.key];
                     int number = 0;
                     Rng r;
                     stand(step, h, c, model, sp_i, q, chance, number, r);
                     if (!h.set) {
-                        h.retry = g.clock + 3.0 + 4.0 * r.u();
+                        h.retry = looked + 3.0 + 4.0 * r.u();
                         h.agents.clear();
                         continue;
                     }
@@ -988,7 +993,7 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
                 const auto was = g.herds.find(key);
                 if (was != g.herds.end()) {
                     was->second.leaving = was->second.model != model && was->second.set;
-                    if (was->second.set || g.clock < was->second.retry) continue;
+                    if (was->second.set || looked < was->second.retry) continue;
                 }
                 const wild::Species &sp = wild::species(k.species);
                 Herd &h = g.herds[key];
@@ -1002,7 +1007,7 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
                 step.people_herd(h, number);
                 h.set = step.place_kept(h, site, 1000.0 * site_km[i]);
                 if (!h.set) {
-                    h.retry = g.clock + 4.0;
+                    h.retry = looked + 4.0;
                     h.agents.clear();
                     continue;
                 }
@@ -1035,7 +1040,9 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
         Herd &h = *hp;
         Model &m = g.models[h.model];
         const wild::Species &sp = wild::species(h.species);
-        h.shown = std::clamp(h.shown + static_cast<float>(h.leaving ? -dt / 1.5 : dt / 1.2), 0.0f, 1.0f);
+        // With time stopped (dt 0) nothing fades: what comes into view is there.
+        h.shown = dt > 0.0 ? std::clamp(h.shown + static_cast<float>(h.leaving ? -dt / 1.5 : dt / 1.2), 0.0f, 1.0f)
+                           : (h.leaving ? 0.0f : 1.0f);
         if (h.leaving && h.shown <= 0.0f) continue;
         step.herd_step(h, dt);
         const Vector3 middle = to_godot(step.dir(h, h.x, h.y) * (1.0 + (spot(step.dir(h, h.x, h.y), false).top_m) * scale));

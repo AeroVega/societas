@@ -98,8 +98,8 @@ func _update(sun: Vector3, delta: float) -> void:
 	var cam: Camera3D = main.rig.camera
 	var anchor: Vector3 = main.rig.world_origin
 	position = anchor
-	var dt := drive if drive >= 0.0 else delta
-	if UiMotion.reduced() and drive < 0.0:
+	var dt := drive if drive >= 0.0 else (delta if main.motion_running() else 0.0)
+	if UiMotion.reduced() and drive < 0.0 and main.motion_running():
 		dt = 0.0001
 	var pixels := cam.get_viewport().get_visible_rect().size.y * 0.5 / tan(deg_to_rad(cam.fov) * 0.5)
 	var fast: bool = not main.state.get("paused", true) and float(main.speed_years_per_second()) > FAST_YEARS

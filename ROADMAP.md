@@ -7,7 +7,8 @@ Work goes to `main`. The earlier game is frozen on `archive/game-era`.
 ## Immediate playtest priorities (January 1)
 
 - **Terrain believability:** the land is drawn true to scale close up, with one set of rules for towns, roads, rivers and harbours ([report](docs/sprints/terrain-believability.md)) and mountains of the real size ([report](docs/sprints/true-scale-mountains.md)). Next, in order: roads that choose their pass, and junctions and streets that follow the ground; rivers that run side by side through one valley; and a lower planet view, if Connie wants it. Keep historical simulation independent of the camera.
-- **Time pacing:** offer usable speed choices and event cues, so the passage of history is neither boring nor too fast to absorb.
+- **Time pacing:** play-test the speeds and the Chronicle strip ([Time and the Chronicle](docs/sprints/time-and-chronicle.md)); set what "mattered" means from what people wanted to hear.
+- **Experiments in Chronicles:** decide how the environmental tools belong in a watched world ([where they are now](docs/sprints/time-and-chronicle.md#one-way-in)).
 - **Cartography:** offer a flat 2D thematic map option; restrict close zoom while thematic layers are active, with full orbit-to-street zoom in true color.
 
 ## 1. Find your way through a world

@@ -132,7 +132,7 @@ func _process(delta: float) -> void:
 	if now - _asked_ms >= REFRESH_MS:
 		_asked_ms = now
 		_refresh()
-	if not main.state.get("paused", true) and not UiMotion.reduced():
+	if main.motion_running() and not UiMotion.reduced():
 		_phase += minf(delta, 0.1)
 	var planet_km: float = view._planet_km()
 	var unit := M / planet_km

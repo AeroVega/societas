@@ -591,6 +591,10 @@ func new_planet(config: Dictionary) -> void:
 
 # Snapshots up to the current version still show the old planet.
 func _forget_planet() -> void:
+	experimenting = false
+	runs = []
+	_run_from = -1.0
+	_still_at = -1.0
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
 	sim.keep_safe_point(Game.slot_absolute_path(Game.SAFE_SLOT), "Last safe point")
 	_safe_ms = -100000
@@ -701,10 +705,10 @@ func run_to_event() -> void:
 
 # Set the player's pause preferences before time can advance in Part 2.
 func _sync_attention() -> void:
-	var level: int = int(Game.settings.get("attention", Game.ATTENTION_DEFAULT))
-	if observing() and level == Game.ATTENTION_SCALED:
-		level = WATCHING_ATTENTION
-	if level != _attention_sent:
+	var level := stop_level()
+	# The core starts a new world's people with its own level, so what it holds is compared too.
+	var held := int(state.get("society", {}).get("attention", level))
+	if level != _attention_sent or (locked() and held != level):
 		_attention_sent = level
 		sim.set_attention(level)
 	var ov: Dictionary = Game.settings.get("news_overrides", {}).duplicate()
@@ -717,6 +721,40 @@ func _sync_attention() -> void:
 		sim.set_news_override(-1, 0)
 		for k in ov:
 			sim.set_news_override(int(k), int(ov[k]))
+
+
+# The stretches of years let run since this world was opened, for catching up on them: [from, to], the
+# newest last. Not saved. A run shorter than a year goes on into the next one.
+var runs: Array = []
+var _run_from := -1.0
+var _still_at := -1.0   # the year time last stood at
+const RUNS_KEPT := 3
+
+
+func _sync_runs() -> void:
+	if not locked():
+		return
+	var now := float(state.get("era_years", 0.0))
+	if now < _run_from:
+		_run_from = -1.0   # another world
+	if not state.get("paused", false):
+		if _run_from < 0.0:
+			_run_from = _still_at if _still_at >= 0.0 and _still_at <= now else now
+		return
+	_still_at = now
+	if _run_from >= 0.0 and now - _run_from >= 1.0:
+		runs.append([_run_from, now])
+		if runs.size() > RUNS_KEPT:
+			runs.pop_front()
+		_run_from = -1.0
+
+
+# What may stop time (sim/society.h, Attention). A world that is not managed stops for nothing unless
+# the watcher chooses it.
+func stop_level() -> int:
+	if managing():
+		return int(Game.settings.get("attention", Game.ATTENTION_DEFAULT))
+	return Game.WATCH_STOP_LEVELS[clampi(int(Game.settings.get("watch_stops", 0)), 0, Game.WATCH_STOP_LEVELS.size() - 1)]
 
 
 # What stopped time: the bar's icon and a pin where it happened (TimeNote has the words).
@@ -898,6 +936,7 @@ func _sync_era() -> void:
 	if era != 1:
 		return
 	if was != 1:
+		_overrides_sent = ""   # the new people's news has none of the player's choices yet
 		# Entering Part 2, by a commit or a load: whatever stopped time
 		# before (a loaded game's last banner) is history, not news.
 		_interrupt_seen = float(state.get("society", {}).get("interrupt", {}).get("years", -1.0))
@@ -1057,6 +1096,16 @@ func toggle_atlas() -> void:
 func show_record_chain(record_id: int) -> void:
 	if not interface_hidden:
 		history_panel.show_chain(record_id)
+
+
+# From the Chronicle or the record to what an entry is about: its place, or else its people, with the
+# entry and what led to it open beside it. Only the view moves; the world goes on from where it is.
+func visit_moment(e: Dictionary) -> void:
+	if e.get("has_place", false):
+		travel.to_record(e)
+	elif int(e.get("people", -1)) >= 0:
+		ui.shell.open("people", {"people": int(e["people"])}, "push")
+	show_record_chain(int(e["id"]))
 
 
 # Closes what lies over the map and the workspace (the ledger, the help); false if neither was open.
@@ -1228,8 +1277,6 @@ func free_play() -> bool:
 
 # --- Watching (Simulation First, January 1, 2027) -----------------------------------------------
 
-# Attention::Crises: a watcher is stopped only for what is large in their world, or touches what they follow.
-const WATCHING_ATTENTION := 1
 const WATCHING_QUIET := [0, 3, 9, 15]   # Game.PAUSE_EVENTS: food and raid warnings, Mana, signs under the ground
 
 
@@ -1241,10 +1288,32 @@ func managing() -> bool:
 
 # A world that is watched: Chronicles, with that layer away.
 func observing() -> bool:
-	return locked() and not managing() and not free_play()
+	return locked() and not managing() and not sandbox_world()
 
 
-# Whether the player may change the land and its weather once people live on it: freely in Sandbox, for Mana under management.
+# A world that was made a Sandbox (every new world is Chronicles).
+func sandbox_world() -> bool:
+	return locked() and play_mode() == MODE_SANDBOX
+
+
+# A watcher's experimental tools (rain, rivers, land, what it holds), free. How they belong in watching is
+# undecided, so they are opened by hand, are marked while open and close with the world.
+var experimenting := false
+
+
+func set_experimenting(on: bool) -> void:
+	experimenting = on and observing()
+	if playtest:
+		playtest.sync_core()
+	if experimenting:
+		return
+	set_tool(-1)
+	if ui and ui.shell:
+		ui.shell.show_powers(false)
+
+
+# Whether the player may change the land and its weather once people live on it: freely in Sandbox or with
+# the experimental tools open, for Mana under management.
 func can_shape() -> bool:
 	return managing() or free_play()
 
@@ -2012,7 +2081,7 @@ func load_slot(slot: String, paused := false) -> void:
 	sim.load_bytes(bytes)
 	if paused:
 		sim.set_paused(true)  # right behind the load: whatever else is asked for may wait for ticks
-	sim.set_attention(int(Game.settings.attention))
+	sim.set_attention(stop_level())
 	var info: Dictionary = SimCore.read_save_info(bytes.slice(0, 8192))
 	slot_name = String(info.get("name", slot)) if not slot.begins_with(Game.AUTOSAVE_SLOT) else ""
 	selected_cell = -1
@@ -2187,6 +2256,7 @@ func _process(_delta: float) -> void:
 				_sync_fate()
 				_sync_moon()
 				_sync_era()
+				_sync_runs()
 				if not locked():
 					region_view.sync_planet(state)
 		t = _prof("sync_era", t)
@@ -2256,6 +2326,13 @@ func _update_sun_from_state() -> void:
 		_sun_rate = -TAU * (1.0 / sidereal_years - cos(tilt) / year_years)
 
 
+# A pause is a true pause: history and everything drawn of the world stand still. The camera and the
+# interface go on. Whatever animates the world asks here. To watch a living scene while history hardly
+# moves there is the slowest speed, a second a second.
+func motion_running() -> bool:
+	return not state.get("paused", false)
+
+
 # Sprint 11: Part 2's speed nearest to so many years a second (the scripts
 # name speeds by what they are, not by their place in the list).
 static func part2_speed(years_per_second: float) -> int:
@@ -2300,7 +2377,7 @@ func _update_sun() -> void:
 	var locked: bool = params.get("tidally_locked", false)
 	if journey.playing:
 		flow_time += delta * journey.rush()
-	elif not paused:
+	elif motion_running():
 		flow_time += delta
 	var elapsed := Time.get_ticks_usec() / 1e6 - _sun_time
 	var real := _sun_base.rotated(Vector3.UP, _sun_rate * earth_years_per_second() * minf(elapsed, 0.5))
@@ -2356,7 +2433,7 @@ func _update_sun() -> void:
 	globe.set_sun(sun, day_night)
 	_sync_lighting_and_globals(sun, day_night)
 	moon_view.sun_dir = sun
-	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
+	moon_view.advance(delta, motion_running(), Game.settings.reduce_motion)
 	weather_view.advance(delta)
 	event_view.advance(delta, flow_time, sun, day_night, Game.settings.reduce_motion)
 	flow_view.advance(delta, flow_time, Game.settings.reduce_motion)

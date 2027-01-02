@@ -335,7 +335,7 @@ func sync(state: Dictionary) -> void:
 			close()
 			open("world", {})
 	var sync_sig := [int(state.get("version", -1)), int(state.get("planet_serial", -1)),
-		bool(state.get("paused", false)), bool(state.get("busy", false)), now, main.play_mode(), main.in_ages()]
+		bool(state.get("paused", false)), bool(state.get("busy", false)), now, main.play_mode(), main.in_ages(), main.free_play()]
 	if sync_sig == _sync_sig:
 		return
 	_sync_sig = sync_sig
@@ -366,7 +366,7 @@ func welcome() -> void:
 	if people and not _welcomed and not main.curated_booting and main.play_mode() != 0 and not main.name_dialog.is_open and not main.journey.playing \
 			and int(main.state.get("planet_serial", -1)) == main._planet_wanted:   # not the world before, while another loads
 		_welcomed = true
-		if _trail.is_empty() and (main.free_play() or Game.settings.guide_people < 0 or Game.settings.guide_paused):
+		if _trail.is_empty() and (main.sandbox_world() or Game.settings.guide_people < 0 or Game.settings.guide_paused):
 			open("world", {})
 
 
@@ -390,13 +390,15 @@ func _sync_bar(so: Dictionary) -> void:
 	var mode: int = main.play_mode()
 	var ages: bool = main.in_ages()
 	_mode.text = ["Age of life", "Sandbox", "Chronicles"][clampi(mode, 0, 2)] if people else ("The age of life" if ages else "Worldbuilding")
+	if people and main.experimenting:
+		_mode.text += " · experimenting"
 	# Within an age no time passes: its own band says so, and holds the way on.
 	main.ui.time_row.visible = not ages
 	_commit.visible = not people and not ages
 	var pays: bool = people and not main.free_play() and main.managing()
 	(_mana.get_parent() as Control).visible = pays
 	(_acumen.get_parent() as Control).visible = pays
-	_free.visible = people and main.free_play()
+	_free.visible = people and main.sandbox_world()
 	_powers.visible = people and main.can_shape()
 	_scales.visible = people and not main.managing()
 	_world.tooltip_text = "Who needs help, the peoples, and what you can take on" if main.managing() else "What shaped this world, places to visit and its peoples"
@@ -1246,9 +1248,9 @@ func _place() -> void:
 		if main.ui._clock.text != want_clk:
 			main.ui._clock.text = want_clk
 	_mode.visible = width >= 1400.0 or not people or free_now   # Sandbox has no purses to show
-	_free.visible = people and free_now and width >= 1500.0
+	_free.visible = people and main.sandbox_world() and width >= 1500.0
 	# A watcher lets years pass from the time bar; so does a narrow Sandbox, where the three heights take the room.
-	_gen.visible = people and (main.managing() or (free_now and width >= 1500.0))
+	_gen.visible = people and (main.managing() or (main.sandbox_world() and width >= 1500.0))
 	_powers.set_pressed_no_signal(powers_shown())
 	_record.set_pressed_no_signal(panel_open("record"))
 	_atlas.set_pressed_no_signal(showing() == "atlas")

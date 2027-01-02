@@ -288,6 +288,9 @@ public:
     godot::Dictionary get_rivers() const;
     // The record of crises and interventions, and the dials over time.
     godot::Array get_record() const;
+    godot::Dictionary get_chronicle(const godot::Dictionary &query) const;
+    godot::Dictionary get_record_story(int id) const;
+    godot::Dictionary record_entry(const societas::RecordEntry &e) const;
     godot::Array get_news_feed() const;
     godot::Array get_weather_traces() const;
     godot::Dictionary get_scores() const;

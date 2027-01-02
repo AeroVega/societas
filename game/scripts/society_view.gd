@@ -799,7 +799,7 @@ func _process(delta: float) -> void:
 		main._prof("society_frame", t0)
 		return
 	_update_river_window()
-	if main.region_view.low and not river_mask.is_empty() and not main.state.get("paused", true) and not UiMotion.reduced():
+	if main.region_view.low and not river_mask.is_empty() and main.motion_running() and not UiMotion.reduced():
 		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
 		main.region_view.set_river_flow_time(_river_clock)
 	_frame()
@@ -2156,7 +2156,7 @@ func _move_traffic() -> void:
 		mm.instance_count = 0   # sprint 14: the dots are close-up detail; the regional view shows the lines alone
 		_traffic_key = []
 		return
-	var running: bool = not main.state.get("paused", true)
+	var running: bool = main.motion_running()
 	if running and not UiMotion.reduced():
 		# Sprint 11: a steady pace on screen whatever the speed (traffic, not travellers), a little quicker fast.
 		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * clampf(log(main.speed_years_per_second() / 0.25) / log(3.3), 0.0, 4.0))
@@ -3841,7 +3841,7 @@ func _sync_war(state: Dictionary) -> void:
 func _breathe_war() -> void:
 	if _war_lines == null or _war_lines.mesh == null or _war_mat == null:
 		return
-	var k := 1.0 if UiMotion.reduced() else 0.85 + 0.15 * sin(Time.get_ticks_msec() / 1000.0 * TAU * 0.6)
+	var k := 1.0 if UiMotion.reduced() else 0.85 + 0.15 * sin(float(main.flow_time) * TAU * 0.6)
 	_war_mat.set_shader_parameter("opacity_scale", k)
 
 

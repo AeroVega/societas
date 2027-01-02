@@ -9,6 +9,7 @@ const UNCAPPED := 0      # PlaytestAid
 const NO_STOPS := 1
 const RUN_TO := 2
 const OBSERVE := 4       # no aid to a playtest: how the world is looked at (main.gd, observing)
+const EXPERIMENT := 5    # nor this: a watcher's experimental tools (main.gd, set_experimenting)
 # StopCause, in words.
 const STOPS := ["", "", "news", "Carry the flame waits for a choice", "the single step asked for was taken", "the generation has passed",
 	"the year asked for was reached", "what the player did was judged"]
@@ -61,6 +62,8 @@ func sync_core() -> void:
 		main.sim.set_playtest(NO_STOPS, no_stops, 0.0)
 	if bool(held["observing"]) != main.observing():
 		main.sim.set_playtest(OBSERVE, main.observing(), 0.0)
+	if bool(held["experimenting"]) != main.experimenting:
+		main.sim.set_playtest(EXPERIMENT, main.experimenting, 0.0)
 	if not Game.settings.developer_mode and float(held["run_to_years"]) >= 0.0:
 		main.sim.set_playtest(RUN_TO, false, 0.0)
 

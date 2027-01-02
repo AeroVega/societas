@@ -1,4 +1,5 @@
 #pragma once
+#include "societas/sim/record_archive.h"
 #include "societas/sim/challenges.h"
 #include "societas/sim/counting.h"
 #include <array>
@@ -1056,7 +1057,10 @@ struct Society {
     PlayMode mode = PlayMode::Unchosen;
     ModesState play;
     bool observing = false;  // watched, not managed (PlaytestAid::Observe): how the view is used, so neither saved nor hashed
-    ModeRules rules() const { return mode_rules(mode, observing); }
+    // A watcher's experimental tools: rain, rivers, land and what it holds, free. Not saved and not hashed;
+    // what is done with them changes the world and is saved like any other act.
+    bool experimenting = false;
+    ModeRules rules() const { return mode_rules(mode, observing, experimenting); }
     bool free_play() const { return !rules().pays; }
     bool can_pay(double cost) const { return free_play() || mana >= cost - 1e-9; }
     double pay(double cost);  // takes the Mana (none in Sandbox); returns what was taken
@@ -1174,6 +1178,8 @@ struct Society {
     int32_t next_problem = 0;
     std::vector<RecordEntry> record;
     int32_t next_record = 0;
+    // What the record has let go, for reading only (sim/record_archive.h).
+    RecordArchive archive;
     // Mana from history: what has been earned once, and counts.
     uint32_t earned = 0;            // bits of kEarned*
     int32_t hard_times_survived = 0;

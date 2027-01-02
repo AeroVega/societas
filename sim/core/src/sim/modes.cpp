@@ -22,7 +22,7 @@ const char *play_mode_name(PlayMode m) {
     }
 }
 
-ModeRules mode_rules(PlayMode m, bool observing) {
+ModeRules mode_rules(PlayMode m, bool observing, bool experimenting) {
     ModeRules r;
     r.top_speed = society::kLastSpeedIndex;
     switch (m) {
@@ -34,9 +34,14 @@ ModeRules mode_rules(PlayMode m, bool observing) {
             r.chosen = true;
             break;
         case PlayMode::Chronicles:
-            r.top_speed = observing ? modes::kSandboxTopSpeed : modes::kChroniclesTopSpeed;
+            r.top_speed = observing ? society::kLastSpeedIndex : modes::kChroniclesTopSpeed;
             r.earned_jump = !observing;
             r.chosen = true;
+            if (observing && experimenting) {
+                r.pays = false;
+                r.broad_land = true;
+                r.edit_stocks = true;
+            }
             break;
         default:
             break;
@@ -66,7 +71,7 @@ double Society::pay(double cost) {
 }
 
 std::string paid_words(const Society &s, double cost) {
-    if (s.free_play()) return "free in Sandbox";
+    if (s.free_play()) return s.experimenting ? "free as an experiment" : "free in Sandbox";
     return mana_text(cost) + " mana";
 }
 

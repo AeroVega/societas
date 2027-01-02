@@ -84,7 +84,12 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - The game opens as a world that is watched: Mana, Acumen and the powers of Chronicles are behind `Game.settings.management` (off). Most of the flow test turns it on at its start; `_check_watching` plays without it. A tool that takes a power in hand in Chronicles must set it, or `main.set_tool` refuses.
 - To play the real front door from a script outside the project, run `--script <file>` **without** arguments after `--` (any argument starts `automation.gd`, which quits), and pass what it needs in environment variables. Without arguments the game reads the player's own settings: set `Game.save_dir` and `Game.settings_path` to a folder of your own first, turn off each of `Game.DEV_SETTINGS`, and add `--audio-driver Dummy`.
 
+- **A pause is a still picture.** `main.motion_running()` is false whenever time is stopped; anything that animates the world asks it, and clocks it by `main.flow_time`, not `TIME` or `Time.get_ticks_msec()`. The camera and interface go on. The slowest speed (a second a second) is the living scene.
+
 ## Changing the simulation
+
+- **The record is a window, not the history.** `Society::record` keeps 240 entries, about 40 years of a level 8 world at year 400; what leaves it goes to `Society::archive`, which no rule may read. Both erase sites in `Society::add` push to it: a third must too. Read history through `sim/digest.h`.
+- **`scons` typed into Git Bash picks MSVC and fails**, leaving an old `build/sim_tests.exe` that still runs and passes. Build tests with `powershell.exe -NoProfile -File tools/build.ps1 -Tests`.
 
 - **The ready-made world does not always begin the same.** Its planet's clock runs on while the game waits for it, so a busy machine can start the peoples a few hundred thousand years earlier or later: seen once in six headless starts, on `a6f1d889`, before Simulation First. From a save, a world repeats exactly. Compare histories from one save, never from two starts.
 - A material chain can be dead long before the rule you wrote: check with the lifeways probe that villages really dig, ship and use a good (Phase 8 found no metal in use on any seed). A trade want reaches a producer only for the goods in `heard_goods` (economy.cpp).

@@ -145,7 +145,7 @@ func update(delta: float) -> bool:
 	if gid < 0:
 		clear()
 		return false
-	var running: bool = drive >= 0.0 or not main.state.get("paused", true)
+	var running: bool = drive >= 0.0 or main.motion_running()
 	var moving: bool = drive >= 0.0 or (running and not UiMotion.reduced())
 	var step := drive if drive >= 0.0 else minf(delta, 0.1)
 	if moving:
@@ -209,7 +209,7 @@ func _look(gid: int, layout: Dictionary, arrived: bool, running: bool, moving: b
 	if not got.has(gid):
 		clear()
 		return
-	var next := shown_at(got[gid], main.speed_years_per_second() if running and drive < 0.0 else 0.0)
+	var next := shown_at(got[gid], main.speed_years_per_second() if drive < 0.0 and not main.state.get("paused", true) else 0.0)
 	var key := key_of(next)
 	var town: Dictionary = layout["street"]
 	var moved: bool = _town.is_empty() or not arrived and (town.site != _town.site or absf(float(town.age) - float(_town.age)) > 0.12 * maxf(float(_town.age), 1.0)

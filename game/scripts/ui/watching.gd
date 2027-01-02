@@ -55,3 +55,24 @@ static func turning_points(record: Array, now: float, most: int) -> Array:
 		out.append(r[1])
 	out.sort_custom(func(a, b): return [float(a["years"]), int(a["id"])] > [float(b["years"]), int(b["id"])])
 	return out
+
+
+# --- The chronicle (sim/digest.h): what a watcher is shown of the record ------------------------------
+
+const MATTERS := 4.0      # the weight a moment needs to be shown unasked (digest::kConsequential)
+const ALSO := 3.0         # and at the slow speeds, where there is room for less
+
+
+# "Year 412", or "Years 402 to 412" for a gathering.
+static func years_of(m: Dictionary) -> String:
+	var last := Game.part2_year(float(m.get("last_years", m.get("years", 0.0))))
+	var first := Game.part2_year(float(m.get("first_years", m.get("years", 0.0))))
+	var word := Game.part2_year_word()
+	word = word.substr(0, 1).to_upper() + word.substr(1)
+	return "%s %d" % [word, last] if first == last else "%ss %d to %d" % [word, first, last]
+
+
+# How many entries are gathered under one, said after its words; "" for a single one.
+static func and_more(m: Dictionary) -> String:
+	var n := int(m.get("count", 1)) - 1
+	return "" if n <= 0 else "  (+%d alike)" % n
