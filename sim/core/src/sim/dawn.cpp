@@ -899,10 +899,7 @@ void send_scouts(Ctx &x, Group &g, double pressure) {
     int32_t best = -1;
     double best_score = -1e9, best_days = 0.0;
     const uint64_t trip = key_of(world.seed() ^ 0x5C0075ull, static_cast<uint64_t>(g.id), static_cast<uint64_t>(x.s.season), 0);
-    // Share the return search. Positive costs leave all shorter paths
-    // unchanged, and the score breaks ties by cell, not discovery order.
-    for (const int32_t c : world.scout_search(g.cell, kScoutDays + 4.0)) {
-        if (world.searched_cost(c) > kScoutDays) continue;
+    for (const int32_t c : world.search({g.cell}, kScoutDays)) {
         const LandYield &y = world.land(c);
         const double days = world.searched_cost(c);
         if (days < 5.0 || !y.settle || x.s.dawn.camps[static_cast<size_t>(c)] > 0.0f) continue;  // of lived-in country they need only ask
@@ -956,7 +953,7 @@ void scouts_home(Ctx &x, Group &g, std::optional<GroupsByCell> &homes) {
         return;
     }
     // Everything on the way there: they remember the best of it, not quite as it is.
-    world.scout_search(g.cell, kScoutDays + 4.0);
+    world.search({g.cell}, kScoutDays + 4.0);
     std::vector<int32_t> way = world.searched_owner(p.to) >= 0 ? world.path_back(p.to) : std::vector<int32_t>{p.to};
     std::vector<Place> seen;
     const auto see = [&](int32_t c, double days, double sure, bool sea) {
