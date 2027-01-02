@@ -17,6 +17,9 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 None of these is active. They hold playtest evidence and ideas to draw on.
 
+- [Full technology web expansion](full-technology-web-plan.md): December 28 brainstorm, retained as historical design reference; no implementation authorized.
+- [Legendary biomes plan](legendary-biomes-plan.md): original rare-place and endemic-wildlife design, retained as historical reference; see the as-built report for current status.
+
 - [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
 - [December 29 blind playtest](december-29-blind-playtest-plan.md) sets out five sprints, starting with guided first steps.
 - [Answering the December 27 playtest](december-27-playtest-plan.md) covers five earlier sprints, starting with a trustworthy settlement decision.
