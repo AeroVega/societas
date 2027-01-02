@@ -33,8 +33,12 @@ func setup(main_node: Node) -> void:
 
 # The screen directions of north and east at the place under the middle of the view.
 func directions() -> Array:
+	if main == null:
+		return []
+	if main.flat_map_active():
+		return [Vector2(0.0, -1.0), Vector2(1.0, 0.0)]
 	var cam: Camera3D = get_viewport().get_camera_3d()
-	if cam == null or main == null:
+	if cam == null:
 		return []
 	var mid := get_viewport().get_visible_rect().size * 0.5
 	var at: Vector3 = main.pick(mid)
@@ -58,7 +62,7 @@ func _process(_delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	var rig: CameraRig = main.rig if main != null else null
 	var eye := rig.eye() if rig != null else Vector3.ZERO
-	var tgt := rig.target if rig != null else Vector3.ZERO
+	var tgt: Vector3 = main.view_target_dir() if main != null else Vector3.ZERO
 	var vp := get_viewport().get_visible_rect().size
 	if eye != _last_eye or tgt != _last_target or vp != _last_vp:
 		_last_eye = eye

@@ -26,6 +26,13 @@ const TIPS := [
 	"Where a skill spread and when, from the first places to the latest, with a line at each front",
 ]
 
+# Thematic minimum zoom presets (planet radii): all stay strictly above close-up 3D terrain.
+const SCALE_LIMITS := [
+	["Close regional (~510 km)", 0.08],
+	["Regional (~765 km)", 0.12],
+	["Broad regional (~1,200 km)", 0.19],
+]
+
 var main: Node
 var is_open := false
 var legend: VBoxContainer        # the layer's key (hud.gd fills it)
@@ -35,6 +42,15 @@ var toggles := {}                # setting -> CheckBox
 var _title: Label
 var _shut: Button
 var _name: Label
+var _proj_row: HBoxContainer     # 2D Map | 3D Globe + quick compare/exit
+var _flat_btn: Button
+var _globe_btn: Button
+var _prev_btn: Button
+var _next_btn: Button
+var _true_btn: Button
+var _limit_note: Label
+var _limit_pick: OptionButton
+var _limit_pulse := 0.0
 var _scroll: ScrollContainer
 var _list: VBoxContainer
 var _planet: GridContainer
@@ -60,16 +76,54 @@ func setup(main_node: Node) -> void:
 	column.add_child(head)
 	_title = ShellTheme.label("", ShellTheme.SECTION, ShellTheme.GOLD_TITLE, ShellTheme.heading_font())
 	_title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
+	_prev_btn = ShellTheme.button("‹", func(): _step_thematic(-1), "QuietButton")
+	_prev_btn.custom_minimum_size = Vector2(26, 26)
+	_prev_btn.accessibility_name = "Previous thematic layer"
+	Controls.tip(_prev_btn, "Compare previous thematic layer ({map_view_prev})")
+	head.add_child(_prev_btn)
+	_next_btn = ShellTheme.button("›", func(): _step_thematic(1), "QuietButton")
+	_next_btn.custom_minimum_size = Vector2(26, 26)
+	_next_btn.accessibility_name = "Next thematic layer"
+	Controls.tip(_next_btn, "Compare next thematic layer ({map_view_next})")
+	head.add_child(_next_btn)
 	_shut = UiIcons.button("close", "", _on_shut, "", 14.0)
 	_shut.theme_type_variation = "QuietButton"
 	_shut.accessibility_name = "Close"
 	head.add_child(_shut)
 	_name = ShellTheme.label("", ShellTheme.BODY, ShellTheme.ACCENT, ShellTheme.medium())
 	column.add_child(_name)
+
+	# Restrained dark/gold projection switcher (2D Equal Earth vs 3D Globe) + True colour exit.
+	_proj_row = HBoxContainer.new()
+	_proj_row.add_theme_constant_override("separation", 4)
+	column.add_child(_proj_row)
+	_flat_btn = ShellTheme.button("2D Map", func(): main.set_thematic_projection("flat"), "RowButton")
+	_flat_btn.toggle_mode = true
+	_flat_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_flat_btn.custom_minimum_size.y = 28
+	ShellTheme.set_font_size(_flat_btn, ShellTheme.SMALL)
+	Controls.tip(_flat_btn, "Flat Equal Earth thematic map ({toggle_map_projection}): equal-area cartography with seamless wrap")
+	_proj_row.add_child(_flat_btn)
+	_globe_btn = ShellTheme.button("3D Globe", func(): main.set_thematic_projection("globe"), "RowButton")
+	_globe_btn.toggle_mode = true
+	_globe_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_globe_btn.custom_minimum_size.y = 28
+	ShellTheme.set_font_size(_globe_btn, ShellTheme.SMALL)
+	Controls.tip(_globe_btn, "3D thematic globe ({toggle_map_projection}): inspect thematic layers on the sphere")
+	_proj_row.add_child(_globe_btn)
+	_true_btn = ShellTheme.button("True colour", func(): main.set_overlay(0), "QuietButton")
+	_true_btn.custom_minimum_size.y = 28
+	ShellTheme.set_font_size(_true_btn, ShellTheme.SMALL)
+	Controls.tip(_true_btn, "Exit thematic map to True colour ({map_view_1}) for full orbit-to-street zoom")
+	_proj_row.add_child(_true_btn)
+
 	legend = VBoxContainer.new()
 	legend.add_theme_constant_override("separation", 4)
 	column.add_child(legend)
+	_limit_note = ShellTheme.label("", ShellTheme.MIN_FONT, ShellTheme.MUTED)
+	column.add_child(_limit_note)
 	_scroll = ShellTheme.scroller()
 	_scroll.follow_focus = true
 	column.add_child(_scroll)
@@ -138,10 +192,30 @@ func setup(main_node: Node) -> void:
 	Controls.caption(hide_all, "Hide the whole interface ({toggle_interface})")
 	hide_all.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_list.add_child(hide_all)
+	var limit_row := HBoxContainer.new()
+	limit_row.add_theme_constant_override("separation", 8)
+	var limit_lbl := ShellTheme.label("Map zoom limit", ShellTheme.SMALL, ShellTheme.MUTED, null, false)
+	limit_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	limit_row.add_child(limit_lbl)
+	_limit_pick = OptionButton.new()
+	_limit_pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ShellTheme.set_font_size(_limit_pick, ShellTheme.SMALL)
+	_limit_pick.tooltip_text = "Closest regional scale allowed on thematic maps. Only True colour zooms all the way to ground level."
+	for i in SCALE_LIMITS.size():
+		_limit_pick.add_item(String(SCALE_LIMITS[i][0]), i)
+	_limit_pick.item_selected.connect(func(idx: int):
+		var d := float(SCALE_LIMITS[clampi(idx, 0, SCALE_LIMITS.size() - 1)][1])
+		Game.set_setting("thematic_min_dist", d)
+		if main and main.rig:
+			main.rig.set_thematic_min_dist(d)
+		sync_projection())
+	limit_row.add_child(_limit_pick)
+	_list.add_child(limit_row)
 	_hint = ShellPage.small("")
 	_list.add_child(_hint)
 	set_part(false)
 	on_overlay(0)
+	sync_projection()
 
 
 static func _grid(parent: Control) -> GridContainer:
@@ -204,8 +278,7 @@ func set_part(people: bool) -> void:
 	for key in ["show_labels", "show_routes"]:
 		toggles[key].visible = people
 	if _hint != null:
-		Controls.caption(_hint, "Keys: {map_view_next} next layer · {map_view_1} true colour · {toggle_minimaps} layers" if people \
-			else "Keys: {map_view_next} next layer · {map_view_1} true colour · {toggle_minimaps} layers")
+		Controls.caption(_hint, "Keys: {toggle_map_projection} 2D/3D · {map_view_next} next · {map_view_1} true colour · {toggle_minimaps} layers")
 	_sync()
 
 
@@ -236,6 +309,62 @@ func on_overlay(index: int) -> void:
 func refresh() -> void:
 	for key in toggles:
 		toggles[key].set_pressed_no_signal(Game.settings[key])
+	sync_projection()
+
+
+func sync_projection() -> void:
+	if _flat_btn == null or main == null:
+		return
+	var proj: String = main.thematic_projection()
+	_flat_btn.set_pressed_no_signal(proj == "flat")
+	_globe_btn.set_pressed_no_signal(proj == "globe")
+	var cur_d: float = main.rig.thematic_min_dist if main.rig != null else CameraRig.THEMATIC_MIN_DIST
+	if _limit_pick != null:
+		var best := 1
+		var best_err := 999.0
+		for i in SCALE_LIMITS.size():
+			var err := absf(float(SCALE_LIMITS[i][1]) - cur_d)
+			if err < best_err:
+				best_err = err
+				best = i
+		_limit_pick.select(best)
+	var r_km := float(main.state.get("params", {}).get("radius_km", 6371.0)) if main.state is Dictionary else 6371.0
+	var lim_km := roundi(cur_d * maxf(r_km, 1.0))
+	if _limit_note != null:
+		_limit_note.text = "Regional map limit (~%s km) · True colour for ground view" % Part2Hud.num(lim_km)
+
+
+func pulse_zoom_limit() -> void:
+	_limit_pulse = 1.0
+
+
+func _process(delta: float) -> void:
+	if _limit_pulse > 0.0 and _limit_note != null:
+		_limit_pulse = maxf(0.0, _limit_pulse - delta * 0.7)
+		_limit_note.add_theme_color_override("font_color",
+			ShellTheme.MUTED.lerp(ShellTheme.GOLD_TITLE, _limit_pulse))
+
+
+# Steps through the active era's thematic layers for rapid comparison.
+func _step_thematic(delta: int) -> void:
+	var order: Array = []
+	if _is_people:
+		for i in EVERYDAY_SOCIETY:
+			order.append(Globe.SOCIETY + i)
+		for i in SPECIALIST_SOCIETY:
+			order.append(Globe.SOCIETY + i)
+		for i in range(1, Globe.OVERLAYS.size()):
+			order.append(i)
+	else:
+		for i in range(1, Globe.OVERLAYS.size()):
+			if i != Globe.KNOWLEDGE:
+				order.append(i)
+	if order.is_empty():
+		return
+	var cur: int = main.globe.overlay if main.globe else 0
+	var idx := order.find(cur)
+	var next_idx := 0 if idx < 0 else posmod(idx + delta, order.size())
+	main.set_overlay(int(order[next_idx]))
 
 
 func _sync() -> void:
@@ -244,6 +373,17 @@ func _sync() -> void:
 	_scroll.visible = is_open
 	_title.text = "Map layers" if is_open else _name.text
 	_name.visible = is_open and layer != 0
+	if _proj_row != null:
+		_proj_row.visible = is_open or layer != 0
+	if _true_btn != null:
+		_true_btn.visible = layer != 0
+	if _prev_btn != null:
+		_prev_btn.visible = layer != 0
+	if _next_btn != null:
+		_next_btn.visible = layer != 0
+	if _limit_note != null:
+		_limit_note.visible = layer != 0
+	sync_projection()
 	Controls.tip(_shut, "Put the list away" if is_open else "Back to true colour ({map_view_1})")
 	maps.shown = is_open
 	reset_size()

@@ -106,6 +106,9 @@ func _process(_delta: float) -> void:
 	elif opts.has("journey-probe"):
 		get_tree().quit(await load("res://scripts/playtest/journey_probe.gd").new().run(main, opts))
 		return
+	elif opts.has("cartography-proof"):
+		get_tree().quit(await load("res://scripts/playtest/cartography_proof.gd").new().run(main, opts))
+		return
 	elif opts.has("flow"):
 		var flow = load("res://tests/flow_test.gd")
 		if flow == null or not flow.can_instantiate():
