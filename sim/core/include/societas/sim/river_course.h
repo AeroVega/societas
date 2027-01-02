@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace societas {
@@ -26,6 +27,13 @@ std::vector<Point> course(const Point &a, const Point &b, const Point &start, co
                           double half_km, double turn, uint32_t seed,
                           std::vector<std::vector<Point>> *oxbows = nullptr,
                           double straight_in = 0.85);
+
+// The course led round standing water that is not its own: a river that waded through a bay or a lake would come out
+// of it lower than it went in, or have to climb. `shore_km` tells how far inside water a point is (below 0: how far
+// outside), and only what lies between `from_km` and `to_km` along the course is looked at. Each stretch in water is
+// bent aside, to the nearer side that is dry, by an even curve; one with no dry way within reach stays as it was.
+std::vector<Point> around_water(std::vector<Point> course, double from_km, double to_km, double margin_km,
+                                const std::function<double(const Point &)> &shore_km);
 
 // The length of a course along its bends over the straight distance between its ends.
 double sinuosity(const std::vector<Point> &course);

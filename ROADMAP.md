@@ -6,7 +6,7 @@ Work goes to `main`. The earlier game is frozen on `archive/game-era`.
 
 ## Immediate playtest priorities (January 1)
 
-- **Terrain believability:** the land is now drawn true to scale close up, and towns, roads, rivers and harbours follow one set of rules ([report](docs/sprints/terrain-believability.md)). Next, in order: mountains with local relief of the real size, which true scale shows they lack; rivers whose course goes round water that is not theirs; junctions and streets that follow the ground; and a lower planet view, if Connie wants it. Keep historical simulation independent of the camera.
+- **Terrain believability:** the land is drawn true to scale close up, with one set of rules for towns, roads, rivers and harbours ([report](docs/sprints/terrain-believability.md)) and mountains of the real size ([report](docs/sprints/true-scale-mountains.md)). Next, in order: roads that choose their pass, and junctions and streets that follow the ground; rivers that run side by side through one valley; and a lower planet view, if Connie wants it. Keep historical simulation independent of the camera.
 - **Time pacing:** offer usable speed choices and event cues, so the passage of history is neither boring nor too fast to absorb.
 - **Cartography:** offer a flat 2D thematic map option; restrict close zoom while thematic layers are active, with full orbit-to-street zoom in true color.
 

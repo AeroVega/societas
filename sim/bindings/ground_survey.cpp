@@ -229,6 +229,7 @@ Dictionary SimCore::survey_ground() const {
     struct Run {
         int first = 0, last = 0;  // of the mask's segments
         double up_m = 0.0, up_km = 0.0, km = 0.0, nominal_m = 0.0;
+        int over = 0;  // what the climb crosses: 1 a lake, 2 the sea, 0 neither
         Vector3 worst;
     };
     std::vector<Run> runs;
@@ -244,6 +245,7 @@ Dictionary SimCore::survey_ground() const {
             Run &r = runs[static_cast<size_t>(i)];
             std::vector<double> high;
             std::vector<Vector3> at;
+            std::vector<uint8_t> wet;
             for (int k = r.first; k <= r.last; ++k) {
                 const auto &seg = water->segments[static_cast<size_t>(k)];
                 if (std::max(seg.past.x, seg.past.y) > 0.0f) break;  // past its mouth
@@ -253,6 +255,7 @@ Dictionary SimCore::survey_ground() const {
                 for (int j = 0; j < n; ++j) {
                     at.push_back(seg.a.lerp(seg.b, static_cast<float>(j) / n).normalized());
                     const core::DrawnLand::Ground g = wet_land.at(to_core(at.back()));  // (a lake's own level, in a lake)
+                    wet.push_back(g.height_m < s.params.ocean_level_m ? 2 : g.surface_m > g.height_m ? 1 : 0);
                     high.push_back(core::buildable::kCloseRelief * std::max(0.0, std::max(g.height_m, g.surface_m) - s.params.ocean_level_m));
                 }
                 r.km += 0.001 * len;
@@ -260,17 +263,22 @@ Dictionary SimCore::survey_ground() const {
             int where = 0;
             r.up_m = core::buildable::uphill(high, &where);
             if (!at.empty()) r.worst = at[static_cast<size_t>(where)];
+            if (r.up_m > 0.0) {
+                const auto from = std::min_element(high.begin(), high.begin() + where + 1) - high.begin();
+                for (size_t k = static_cast<size_t>(from); k <= static_cast<size_t>(where); ++k) r.over = std::max(r.over, static_cast<int>(wet[k]));
+            }
             for (size_t k = 1; k < high.size(); ++k)
                 if (high[k] > high[k - 1] + 0.5) r.up_km += 0.001 * kRiverStepM;
         }
     }, 8);
     {
-        PackedInt32Array reach;
+        PackedInt32Array reach, over;
         PackedVector3Array worst;
         PackedFloat32Array km, up_m, up_km, nominal_m, half_km;
         for (const Run &r : runs) {
             reach.push_back(water->segments[static_cast<size_t>(r.first)].reach);
             worst.push_back(r.worst);
+            over.push_back(r.over);
             km.push_back(static_cast<float>(r.km));
             up_m.push_back(static_cast<float>(r.up_m));
             up_km.push_back(static_cast<float>(r.up_km));
@@ -281,6 +289,7 @@ Dictionary SimCore::survey_ground() const {
         d["reach"] = reach;
         d["worst"] = worst;
         d["km"] = km;
+        d["over"] = over;
         d["up_m"] = up_m;
         d["up_km"] = up_km;
         d["nominal_m"] = nominal_m;

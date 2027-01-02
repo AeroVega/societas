@@ -215,6 +215,56 @@ Carved carve_land(const Vec3 &q, Vec3 slope, double height_m, double inland_km, 
     return out;
 }
 
+double mountain_strength(double height_m, double rise_m) {
+    return ease(700.0, 2700.0, height_m) * (0.30 + 0.70 * ease(200.0, 900.0, rise_m));
+}
+
+double rock_hardness(const Vec3 &q) {
+    const auto soft = [&](double lam, double by) {
+        constexpr double kJoin = 24.0;  // (as far as the painter's noise texture runs before it repeats)
+        const auto wrap = [](double x) { return x - std::floor(x / kJoin) * kJoin; };
+        return joined_noise({wrap(q.x / lam + by), wrap(q.y / lam + by), wrap(q.z / lam + by)}, 24)[0];
+    };
+    const double mid = soft(420.0, 8.1);
+    const double a = 1.25 * soft(1500.0, 2.7) + 0.55 * mid, b = 1.25 * soft(1100.0, 31.3) + 0.45 * mid;
+    const double granite = ease(0.05, 0.50, -a), basalt = ease(0.18, 0.58, -b), limestone = ease(0.12, 0.55, b);
+    return 0.90 + 0.25 * std::max(granite, basalt) - 0.12 * limestone * (1.0 - granite);
+}
+
+double mountains_m(const Vec3 &q, double height_m, double rise_m, double strength) {
+    const double lift = mountain_strength(height_m, rise_m) * std::clamp(strength, 0.0, 1.3);
+    if (lift <= 0.0 || !g_worn) return 0.0;
+    const Vec3 up = normalize(q);
+    const double hard = rock_hardness(q);
+    Vec3 d, s;
+    const auto noise = [&](double lam, double by) { return noise_and_slope(q / lam + Vec3{by, by, by}, d); };
+    // (the sheet is read from another stretch every few tens of km, and a little bent, so that no range repeats)
+    const Vec3 bent = q + Vec3{noise(31.0, 4.4), noise(31.0, 15.9), noise(31.0, 27.3)} * 2.2;
+    const double pick = 31.0 + 4.5 * noise(170.0, 61.7);
+    double z, ridge;
+    lay_sheet(*g_worn, up, bent, 52.0, pick, z, s, ridge);
+    // Its valleys are filled to a floor at the country's own height, where the rivers, lakes and towns are: a
+    // stream's narrow one lower down, and a broad trough in the high country, where ice has been.
+    const double floor = -0.85 + 0.40 * ease(2200.0, 3800.0, height_m), round = 0.28, over = z - floor;
+    const double stands = over >= round ? over : over <= -round ? 0.0 : (over + round) * (over + round) / (4.0 * round);
+    const double face = std::clamp((over + round) / (2.0 * round), 0.0, 1.0);
+    const double high = 430.0 * lift * hard;
+    double h = high * stands;
+    // Spurs and gullies on its sides, and crags on the steep of those. Hard rock breaks sharper.
+    const double lean = high * face * length(s - up * dot(s, up));
+    const double spurs = 72.0 * lift * hard * ease(70.0, 380.0, lean);
+    if (spurs > 0.0) {
+        lay_sheet(*g_worn, up, q, 13.7, 9.0 + pick, z, s, ridge);
+        h += spurs * z * face;
+        const double crags = 11.0 * lift * hard * hard * ease(150.0, 480.0, lean);
+        if (crags > 0.0) {
+            lay_sheet(*g_worn, up, q, 3.1, 23.0 + 9.0 * noise(7.0, 9.2), z, s, ridge);
+            h += crags * z * face;
+        }
+    }
+    return h;
+}
+
 std::array<double, 4> joined_noise(const Vec3 &p, int cells) {
     Vec3 d;
     const double v = noise_and_slope(p, d, cells);

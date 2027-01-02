@@ -6,6 +6,7 @@
 #include <cstring>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/mesh.hpp>
@@ -1004,27 +1005,6 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         if (prior < 0 || rs.flow > reaches[static_cast<size_t>(prior)].flow) upstream[static_cast<size_t>(rs.to)] = i;
     }
 
-    std::vector<uint8_t> cut;  // cells on a course the player cut: the water keeps to its channel there
-    // The water passes through each district, not through its middle (core::river_node). Every reach
-    // meeting in a district shares the one point. Lakes and the sea keep their centres; the route lookups
-    // keep cells.
-    {
-        const core::LakeWater *still = s.lake_water && !s.lake_water->empty() ? s.lake_water.get() : nullptr;
-        cut = s.craft ? core::cut_cells(s.craft->guides, s.elevation) : std::vector<uint8_t>(static_cast<size_t>(n_cells), 0);
-        auto node = [&](int32_t c) {
-            if (s.elevation[static_cast<size_t>(c)] <= s.society.sea_level_m || core::lake_cell(still, c))
-                return to_godot(s.grid->center(c));
-            const int32_t in = upstream[static_cast<size_t>(c)], out_r = downstream[static_cast<size_t>(c)];
-            return to_godot(core::river_node(*s.grid, s.config.seed, c, in >= 0 ? reaches[static_cast<size_t>(in)].cell : -1,
-                                             out_r >= 0 ? reaches[static_cast<size_t>(out_r)].to : -1, &s.elevation,
-                                             cut[static_cast<size_t>(c)] ? s.fine.get() : nullptr));
-        };
-        for (ReachSpec &rs : reaches) {
-            rs.from_dir = node(rs.cell);
-            rs.to_dir = node(rs.to);
-        }
-    }
-
     // Where each reach's water stands at its two ends, metres above the sea: the land's own height, but
     // never higher than the water that comes to it. Where the way out of a hollow crosses a rise the river
     // has cut down through it, so no river is drawn running uphill. A lake's water stands at its drawn level.
@@ -1072,6 +1052,18 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         if (!sunk[static_cast<size_t>(i)] && from < to && !core::lake_cell(lakes, rs.cell)) from = std::min(to + 0.2f, from + 40.0f);
     }
 
+    // Out of a lake that lies lower than the next one on its way no water is drawn: it finds its way underground.
+    if (lakes) {
+        std::vector<float> ahead(static_cast<size_t>(n_cells), 0.0f);  // the level of the next lake
+        for (size_t k = order.size(); k > 0; --k) {
+            const int32_t i = order[k - 1];
+            const ReachSpec &rs = reaches[static_cast<size_t>(i)];
+            const float level = core::lake_cell(lakes, rs.to) ? node_m[static_cast<size_t>(rs.to)] : ahead[static_cast<size_t>(rs.to)];
+            if (core::lake_cell(lakes, rs.cell) && level > node_m[static_cast<size_t>(rs.cell)] + 1.0f) sunk[static_cast<size_t>(i)] = 1;
+            if (!sunk[static_cast<size_t>(i)]) ahead[static_cast<size_t>(rs.cell)] = level;
+        }
+    }
+
     struct ReachOut {
         std::vector<Vector3> course_dirs;
         std::vector<Vector3> seg_a;
@@ -1104,6 +1096,68 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         else shore.shore_km = core::lake_shore(*lakes, noise, d, near).shore_km;
         return shore;
     };
+    // The level of the lake at a place, metres above the sea, or below 0 where there is none.
+    auto lake_level_m = [&](const Vector3 &dir) {
+        if (!lakes) return -1.0;
+        const core::Vec3 d = core::normalize(to_core(dir));
+        const core::LakeShore shore = core::lake_shore(*lakes, noise, d, core::shore_cells(*s.grid, noise, R, cell_km, d));
+        return shore.shore_km > 0.0 ? shore.level_m - sea : -1.0;
+    };
+    // How far inside standing water of any kind a place is, km; below 0 outside. And whether there is any near a cell.
+    constexpr double kOffWaterKm = 0.5;
+    auto in_water_km = [&](const Vector3 &dir) {
+        const core::Vec3 d = core::normalize(to_core(dir));
+        const core::CellBlend near = core::shore_cells(*s.grid, noise, R, cell_km, d);
+        const double at_sea = core::coast_shore(s.elevation, sea, noise, R, cell_km, d, near).shore_km;
+        return lakes ? std::max(at_sea, core::lake_shore(*lakes, noise, d, near).shore_km) : at_sea;
+    };
+    auto by_water = [&](int32_t c, bool lakes_alone = false) {
+        const auto wet = [&](int32_t n) { return (!lakes_alone && s.elevation[static_cast<size_t>(n)] <= sea) || core::lake_cell(lakes, n); };
+        if (wet(c)) return true;
+        for (int e = s.grid->neighbor_begin(c); e < s.grid->neighbor_end(c); ++e)
+            if (wet(s.grid->neighbor(e))) return true;
+        return false;
+    };
+    std::vector<uint8_t> cut;  // cells on a course the player cut: the water keeps to its channel there
+    // The water passes through each district, not through its middle (core::river_node). Every reach
+    // meeting in a district shares the one point. Lakes and the sea keep their centres; the route lookups
+    // keep cells.
+    {
+        cut = s.craft ? core::cut_cells(s.craft->guides, s.elevation) : std::vector<uint8_t>(static_cast<size_t>(n_cells), 0);
+        auto node = [&](int32_t c) {
+            if (s.elevation[static_cast<size_t>(c)] <= s.society.sea_level_m || core::lake_cell(lakes, c))
+                return to_godot(s.grid->center(c));
+            const int32_t in = upstream[static_cast<size_t>(c)], out_r = downstream[static_cast<size_t>(c)];
+            const Vector3 at = to_godot(core::river_node(*s.grid, s.config.seed, c, in >= 0 ? reaches[static_cast<size_t>(in)].cell : -1,
+                                                         out_r >= 0 ? reaches[static_cast<size_t>(out_r)].to : -1, &s.elevation,
+                                                         cut[static_cast<size_t>(c)] ? s.fine.get() : nullptr));
+            if (!by_water(c) || in_water_km(at) < -kOffWaterKm) return at;
+            // A bay or a lake next door reaches over it: to the nearest ground that is dry.
+            const Vector3 east = Vector3(-at.z, 0.0f, at.x).normalized(), north = east.cross(at);
+            for (double away = 1.0; away <= 13.0; away += 1.0)
+                for (int k = 0; k < 16; ++k) {
+                    const double turn = core::kTwoPi * k / 16.0;
+                    const Vector3 to = (at + (east * static_cast<float>(std::cos(turn)) + north * static_cast<float>(std::sin(turn))) * static_cast<float>(away / pkm)).normalized();
+                    if (in_water_km(to) < -kOffWaterKm) return to;
+                }
+            return at;
+        };
+        // (once for each district, whatever number of reaches meet there)
+        std::vector<int32_t> met;
+        std::vector<uint8_t> seen(static_cast<size_t>(n_cells), 0);
+        for (const ReachSpec &rs : reaches)
+            for (const int32_t c : {rs.cell, rs.to})
+                if (!std::exchange(seen[static_cast<size_t>(c)], uint8_t{1})) met.push_back(c);
+        std::vector<Vector3> at(static_cast<size_t>(n_cells));
+        core::parallel_for(static_cast<int>(met.size()), core::parallel_threads(), [&](int begin, int end) {
+            for (int k = begin; k < end; ++k) at[static_cast<size_t>(met[static_cast<size_t>(k)])] = node(met[static_cast<size_t>(k)]);
+        }, 64);
+        for (ReachSpec &rs : reaches) {
+            rs.from_dir = at[static_cast<size_t>(rs.cell)];
+            rs.to_dir = at[static_cast<size_t>(rs.to)];
+        }
+    }
+
     core::parallel_for(
         rcount, core::parallel_threads(),
         [&](int begin, int end) {
@@ -1273,9 +1327,17 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                 }
                 const courses::Point head = point(finish - leave * static_cast<float>(back_km));
                 std::vector<std::vector<courses::Point>> oxbows;
-                const std::vector<courses::Point> line = courses::course(
+                std::vector<courses::Point> line = courses::course(
                     point(a), head, point(enter), point(leave), half_km, turn, seed, rock < 0.4 && slope < 1.6 ? &oxbows : nullptr,
                     incoming[static_cast<size_t>(rs.to)] > 1 ? 1.2 : 0.85);  // (calmer into a meeting of waters)
+                // It goes round a bay or a lake that is not its own, where there is a way round.
+                if (!drowned && (by_water(rs.cell) || by_water(rs.to))) {
+                    double long_km = 0.0;
+                    for (size_t k = 1; k < line.size(); ++k) long_km += std::hypot(line[k].x - line[k - 1].x, line[k].y - line[k - 1].y);
+                    const double off_km = 0.15 + half_km;
+                    line = courses::around_water(std::move(line), leaves_t > 0.0 ? leaves_t * long_km + 1.0 : 0.0, ends_in_water ? long_km - 1.5 : long_km,
+                                                 off_km, [&](const courses::Point &p) { return in_water_km(round(p)); });
+                }
 
                 ReachOut &ro = per_reach[static_cast<size_t>(i)];
                 for (const courses::Point &p : line) ro.course_dirs.push_back(round(p));
@@ -1318,6 +1380,11 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                             }
                         }
                     start_km = std::max(0.0, std::abs(start_km) - 0.5);
+                    // (where it comes back to the same lake further on, past an island or a head, it begins there)
+                    const double most_km = at[ro.course_dirs.size() - 1] - (ends_in_water ? 2.0 : 0.0);
+                    for (size_t k = 0; k + 1 < dirs.size(); ++k)
+                        for (double km = std::max(at[k], start_km + 0.5); km < std::min(at[k + 1], most_km); km += 0.25)
+                            if (std::abs(lake_level_m(dirs[k].slerp(dirs[k + 1], static_cast<float>((km - at[k]) / (at[k + 1] - at[k]))).normalized()) - from_m) < 0.5) start_km = km;
                 }
                 const double land_km = std::max(at[ro.course_dirs.size() - 1], 1e-6);  // to the end of its dry course
                 const double apex_km = at[shore_at_point];
@@ -1469,7 +1536,11 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                 // Where the country it is drawn on can carry it, and level with the lake it comes out of.
                 const double leaves_bed = leaves_t > 0.0 || core::lake_cell(lakes, rs.cell) ? core::bed_of_floor_m(from_m) - from_m : 0.0;
                 bed_reaches[static_cast<size_t>(i)].km.reserve(2 * ro.course_segs);
-                for (size_t k = 0; k < ro.course_segs; ++k)
+                const bool wades = lakes && (by_water(rs.cell, true) || by_water(rs.to, true));
+                for (size_t k = 0; k < ro.course_segs; ++k) {
+                    double lake_m = -1.0;  // the highest it meets in this stretch
+                    if (wades)
+                        for (const float t : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) lake_m = std::max(lake_m, lake_level_m(ro.seg_a[k].lerp(ro.seg_b[k], t)));
                     for (int e = 0; e < 2; ++e) {
                         core::river_beds::Reach &settled = bed_reaches[static_cast<size_t>(i)];
                         const double km = ro.seg_km[k][e];
@@ -1479,7 +1550,12 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                         settled.bed_m.push_back(ro.seg_bed[k][e] + fallen + rising);
                         const double stands = country.country_m(core::normalize(to_core(e == 0 ? ro.seg_a[k] : ro.seg_b[k]))) - sea;
                         settled.most_m.push_back(core::bed_of_floor_m(stands + kCountryCarriesM));
+                        if (!wades) continue;
+                        // A lake on its way that it found no way round: it comes in level with that, if it lies little lower.
+                        const double level = !ends_in_water || km < land_km - 1.5 ? lake_m : -1.0;
+                        settled.least_m.push_back(level >= 0.0 && level <= from_m + 40.0 ? core::bed_of_floor_m(level) : -1.0);
                     }
+                }
                 // Rivers bring the sea their silt; one that has built a delta sends a little out of every arm.
                 auto send_plume = [&](const Vector3 &mouth, const Vector3 &before, double half, double share) {
                     RiverMaskMirror::Plume plume;
@@ -1531,6 +1607,8 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                 if (leaps && to_m > 4.0f)
                     ro.falls.push_back({round(point(finish)), (round(point(finish + leave)) - round(point(finish))).normalized(), static_cast<float>(radius_at(land_km)), true});
                 for (const auto &loop : oxbows) {
+                    // (one that a lake or the sea has reached is no longer a pool of its own)
+                    if (std::any_of(loop.begin(), loop.end(), [&](const courses::Point &p) { return in_water_km(round(p)) > -0.1; })) continue;
                     // Still water at the height of the river beside it.
                     const Vector3 beside = round(loop[loop.size() / 2]);
                     size_t near = 0;
@@ -1563,15 +1641,27 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     for (size_t i = 0; i < reaches.size(); ++i) {
         ReachOut &ro = per_reach[i];
         const std::vector<double> &bed = bed_reaches[i].bed_m;
+        if (ro.fall_m > 0.0 && bed_reaches[i].fall_m < ro.fall_m) {
+            ro.fall_m = bed_reaches[i].fall_m;
+            for (RiverMaskMirror::Water &water : ro.seg_water)
+                if (water.fall_m > 0.0f) water.fall_m = static_cast<float>(ro.fall_m);
+            if (ro.fall_m <= 0.0) {
+                ro.fall_km = -1.0f;
+                ro.falls.erase(std::remove_if(ro.falls.begin(), ro.falls.end(), [](const CachedRiverSphere::Fall &f) { return !f.to_sea; }), ro.falls.end());
+            }
+        }
+        std::vector<float> raised(ro.course_segs, 0.0f);  // where it is held up by the water it comes to
         for (size_t k = 0; k < ro.course_segs; ++k)
             for (int e = 0; e < 2; ++e) {
                 const double fallen = past_fall(ro, k) ? ro.fall_m : 0.0;
+                if (e == 0) raised[k] = std::max(0.0f, static_cast<float>(bed[2 * k] - fallen) - ro.seg_bed[k].x);
                 ro.seg_bed[k][e] = static_cast<float>(bed[2 * k + static_cast<size_t>(e)] - fallen);
             }
-        // Its arms and the bends it has left go down with it.
+        // Its arms and the bends it has left go up and down with it.
         for (size_t k = ro.course_segs; k < ro.seg_a.size(); ++k) {
             size_t beside = 0;
             while (beside + 1 < ro.course_segs && ro.seg_km[beside].y < ro.seg_km[k].x) ++beside;
+            if (ro.course_segs > 0) ro.seg_bed[k] += Vector2(raised[beside], raised[beside]);
             const bool runs_on = k > ro.course_segs && ro.seg_b[k - 1] == ro.seg_a[k];
             const float most = runs_on ? ro.seg_bed[k - 1].y : ro.seg_bed[beside].x + 0.4f;
             ro.seg_bed[k].x = std::min(ro.seg_bed[k].x, most);

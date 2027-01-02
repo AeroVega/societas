@@ -36,17 +36,29 @@ void settle(std::vector<Reach> &reaches, const std::vector<float> &lake_bed_m) {
     for (size_t k = order.size(); k > 0; --k) {
         const Reach &r = reaches[static_cast<size_t>(order[k - 1])];
         const size_t to = static_cast<size_t>(r.to);
-        if (!r.sunk) held[static_cast<size_t>(r.from)] = lake_bed_m[to] >= 0.0f ? lake_bed_m[to] : held[to];
+        if (r.sunk) continue;
+        double &at_source = held[static_cast<size_t>(r.from)];
+        at_source = lake_bed_m[to] >= 0.0f ? lake_bed_m[to] : held[to];
+        for (const double wades : r.least_m) at_source = std::max(at_source, wades);
     }
     // Down from the sources: never higher than the country can carry it, nor than it has already been.
     for (const int32_t i : order) {
         Reach &r = reaches[static_cast<size_t>(i)];
         const size_t from = static_cast<size_t>(r.from), to = static_cast<size_t>(r.to);
         double bed = lake_bed_m[from] >= 0.0f ? kFree : come[from];
+        // (down to where it leaves the last water on its way it is held level with that, and beyond only by what comes after)
+        std::vector<double> least(r.bed_m.size(), r.sunk ? 0.0 : lake_bed_m[to] >= 0.0f ? lake_bed_m[to] : held[to]);
+        for (size_t p = std::min(least.size(), r.least_m.size()); p-- > 0;)
+            least[p] = std::max(r.least_m[p], p + 1 < least.size() ? std::max(least[p], least[p + 1]) : least[p]);
+        if (r.fall_m > 0.0 && !r.bed_m.empty()) {
+            // It cannot fall further than it stands over the water it comes to.
+            const double has = std::min({bed, r.bed_m.front(), r.most_m.front()}) - least.back();
+            if (r.fall_m > has) r.fall_m = has > 6.0 ? has : 0.0;
+        }
         for (size_t p = 0; p < r.bed_m.size(); ++p) {
             const double fallen = r.fall_m > 0.0 && r.km[p] > r.fall_km ? r.fall_m : 0.0;
             bed = std::min(bed, std::min(r.bed_m[p], r.most_m[p] + fallen));
-            r.bed_m[p] = std::max(bed, held[from] + fallen);
+            r.bed_m[p] = std::max(bed, least[p] + fallen);
         }
         // (held up below its waterfall, it is held up above it too)
         for (size_t p = r.bed_m.size(); p-- > 1;) r.bed_m[p - 1] = std::max(r.bed_m[p - 1], r.bed_m[p]);

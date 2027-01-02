@@ -90,3 +90,30 @@ TEST_CASE("River beds: the higher a bed, the higher the floor of its channel") {
         CHECK(bed_of_floor_m(floor) == doctest::Approx(bed).epsilon(1e-4));
     }
 }
+
+TEST_CASE("River beds: one that wades through a lake on its way comes in level with it, and is free of it beyond") {
+    std::vector<Reach> rivers{reach(0, 1, 300.0, 200.0), reach(1, 2, 200.0, 100.0)};
+    rivers[1].least_m.assign(rivers[1].bed_m.size(), -1.0);
+    rivers[1].least_m[10] = 190.0;
+    for (double &m : rivers[0].most_m) m = 180.0;
+    river_beds::settle(rivers, kNoLakes);
+    for (const Reach &r : rivers) check_never_rises(r);
+    CHECK(rivers[0].bed_m.back() >= 190.0);
+    CHECK(rivers[1].bed_m[10] == 190.0);
+    CHECK(rivers[1].bed_m.back() == 100.0);
+}
+
+TEST_CASE("River beds: a waterfall is no higher than the river stands over the water it comes to") {
+    std::vector<Reach> rivers{reach(0, 1, 20.0, 40.0), reach(0, 1, 100.0, 40.0)};
+    for (Reach &r : rivers) {
+        r.fall_km = 15.0;
+        r.fall_m = 40.0;
+    }
+    std::vector<Reach> low{rivers[0]}, high{rivers[1]};
+    river_beds::settle(low, kNoLakes);
+    CHECK(low[0].fall_m == 20.0);
+    check_never_rises(low[0]);
+    CHECK(low[0].bed_m.front() == 20.0);
+    river_beds::settle(high, kNoLakes);
+    CHECK(high[0].fall_m == 40.0);
+}
