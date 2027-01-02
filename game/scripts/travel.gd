@@ -46,15 +46,20 @@ func to_town(g: Dictionary, keep_view := true) -> void:
 
 
 # Nearer to a settlement: until its homes fill the view and then, asked again, down to its streets.
+# Explicitly exits a thematic map back to True colour so ground exploration is seamless.
 func closer_to_town(g: Dictionary) -> void:
 	if g.is_empty():
 		return
+	if main.is_thematic():
+		main.set_overlay(0)
 	var id := int(g["id"])
 	_go(_site(id, g["direction"]), STREET_KM if nearness(g) > 0 else _homes_km(g), {"group": id, "name": GameShell.name_of(g)}, _site.bind(id, g["direction"]), true, true)
 
 
 # Nearer to open land, by the same two steps.
 func closer_to_land(direction: Vector3, words: String) -> void:
+	if main.is_thematic():
+		main.set_overlay(0)
 	var there := direction.normalized()
 	_go(there, STREET_KM if nearness_to_land(there) > 0 else LAND_KM, {"direction": there, "name": words}, Callable(), true, true)
 
@@ -140,12 +145,15 @@ func to(direction: Vector3) -> void:
 
 # Over to a spot at the height the player has, or as low as the land's view.
 func over(direction: Vector3, d := -1.0) -> void:
-	_go(direction.normalized(), (d if d > 0.0 else clampf(main.rig._target_dist, CameraRig.MIN_DIST, HIGHEST)) * _planet_km(), {}, Callable(), false)
+	var cur_d: float = main.flat_map.destination_dist() if main.flat_map_active() else main.rig._target_dist
+	var floor_d: float = main.rig.min_dist_at(direction)
+	_go(direction.normalized(), (d if d > 0.0 else clampf(cur_d, floor_d, maxf(HIGHEST, floor_d))) * _planet_km(), {}, Callable(), false)
 
 
 # Exactly the spot clicked, at the height the player has.
 func centre(direction: Vector3) -> void:
-	_go(direction.normalized(), main.rig._target_dist * _planet_km(), {}, Callable(), false, false, 0.6)
+	var cur_d: float = main.flat_map.destination_dist() if main.flat_map_active() else main.rig._target_dist
+	_go(direction.normalized(), cur_d * _planet_km(), {}, Callable(), false, false, 0.6)
 
 
 # --- What is there ----------------------------------------------------------------------------------
@@ -214,11 +222,15 @@ func _nearness(there: Vector3, first_km: float) -> int:
 
 # Whether the view looks at a place, or is on its way there.
 func at_place(there: Vector3) -> bool:
+	if main.flat_map_active():
+		return main.flat_map.destination_dir().angle_to(there) * _planet_km() < maxf(0.15, _going_km() * 0.25)
 	var rig: CameraRig = main.rig
 	return rig.destination().angle_to(there) * _planet_km() < maxf(0.15, _going_km() * 0.25)
 
 
 func _going_km() -> float:
+	if main.flat_map_active():
+		return main.flat_map.destination_dist() * _planet_km()
 	return main.rig.destination_dist() * _planet_km()
 
 
@@ -258,7 +270,14 @@ func _go(there: Vector3, km: float, what: Dictionary, where := Callable(), keep_
 	if never_out and main.rig.destination().angle_to(there) < d:
 		d = minf(d, main.rig.destination_dist())
 	var rig: CameraRig = main.rig
-	d = clampf(d, CameraRig.MIN_DIST, CameraRig.MAX_DIST)
+	var min_d := rig.min_dist_at(there)
+	d = clampf(d, min_d, CameraRig.MAX_DIST)
+	if main.flat_map_active():
+		main.flat_map.fly_to(there, d)
+		shell._sync_back()
+		_where = where
+		_checked_ms = 0
+		return
 	if rig.flying() and rig.held and rig.destination().angle_to(there) * _planet_km() < 0.02 and absf(rig.destination_dist() / d - 1.0) < 0.02:
 		rig.arrive()   # asked for the same place again on the way there: enough of the flight
 	else:

@@ -316,6 +316,16 @@ void fragment() {
 	float eye_km = length(VERTEX) * radius_m * 0.001;
 	float chart_w = relief_chart_on * smoothstep(PAINT_FROM_KM, PAINT_FULL_KM, eye_km);   // its colours
 	float shape_w = relief_chart_on * smoothstep(CHART_FROM_KM, CHART_FULL_KM, eye_km);   // and its shapes
+	// A mountain's spurs and crags that the triangles here are too wide to carry, until the chart's own shapes take over.
+	float lean = 1000.0 * length(cross(macro_nw, up)) / max(dot(macro_nw, up), 0.2) / max(exaggeration, 1.0);   // m per km
+	vec3 up_x = dFdx(up), up_y = dFdy(up);
+	float grained = land * smoothstep(0.1, 0.6, eye_km) * (1.0 - shape_w) * step(0.5, relief_chart_on);
+	float gully = 0.0;
+	if (grained > 0.0 && lean > 25.0) {
+		vec4 grain = grained * mountain_grain(up, up_x, up_y, above, lean, 0.016 * eye_km);
+		macro_nw = normalize(macro_nw - exaggeration * 1e-3 * grain.xyz);
+		gully = grain.w;
+	}
 	Relief relief;
 	float drawn = 0.0;   // land painted from the chart
 	if (chart_w > 0.0) {
@@ -323,6 +333,9 @@ void fragment() {
 		float there = relief_land(relief);
 		if (shape_w < 1.0) {   // the streamed ground's own height, where the two are near enough the same
 			relief.height_m = mix(above, relief.height_m, shape_w);
+			// The chart knows only the broad country. High up, a mountain's side is painted by how steep it really stands,
+			// counted as the chart counts: a face of 30% is as much bare rock here as 43 m in a km there.
+			relief.steep = max(relief.steep, lean / 7.0 * smoothstep(40.0, 130.0, lean) * smoothstep(600.0, 1500.0, above) * (1.0 - shape_w));
 			relief.lake_km = mix(v_lake_edge < -14.0 ? -14.0 : v_lake_edge, relief.lake_km, shape_w);
 		}
 		vec3 near_nw = normalize(macro_nw - relief.fine * land * exaggeration * 1e-3);
@@ -372,7 +385,6 @@ void fragment() {
 		if (society_on > 0.0 && (v_society.g > 0.004 || v_pop_density > 0.62)) parcels = working_land(up);
 		vec4 worked = v_society;
 		float grade = length(cross(macro_nw, up));
-		// Drawn relief is raised twelvefold close in, so an ordinary valley side stands at 0.2 to 0.3 here.
 		float grow = 1.0 - smoothstep(0.24, 0.40, grade);
 		grow *= 1.0 - smoothstep(0.34, 0.83, v_society.a) * 0.6;
 		grow *= 1.0 - smoothstep(0.20, 0.77, river.bank);
@@ -473,7 +485,7 @@ void fragment() {
 				cube_ready = true;
 			}
 			paint = land_paint(up, macro_nw, cube_lp, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
-				v_rain, v_annual_t, growth, forest.x, forest.y, clamp(worked.g * 1.6, 0.0, 1.0), ice, river.bank, gm);
+				v_rain, v_annual_t, growth, forest.x, forest.y, clamp(worked.g * 1.6, 0.0, 1.0), ice, river.bank, gully, gm);
 			col = mix(col, paint.colour, paint_on);
 			final_nw = normalize(mix(final_nw, paint.normal_ws, paint_on));
 			pending_bump = paint.bump * paint_on;

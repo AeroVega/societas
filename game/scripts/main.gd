@@ -11,6 +11,7 @@ var _built := false  # _ready is done (it takes several frames behind the format
 
 var sim: RefCounted
 var globe: Globe
+var flat_map: FlatMapView
 # Everything drawn on the planet, moved so the camera works near the origin (CameraRig.world_origin).
 var world_root: Node3D
 var rig: CameraRig
@@ -222,8 +223,12 @@ func _ready() -> void:
 	rig.name = "CameraRig"
 	add_child(rig)
 	rig.setup(self)
+	rig.set_thematic_min_dist(float(Game.settings.get("thematic_min_dist", CameraRig.THEMATIC_MIN_DIST)))
 	if not Game.forming():
 		rig.camera.make_current()
+	flat_map = FlatMapView.new()
+	add_child(flat_map)
+	flat_map.setup(self)
 	moon_view = load("res://scripts/moon_view.gd").new()
 	moon_view.name = "MoonView"
 	world_root.add_child(moon_view)
@@ -586,6 +591,10 @@ func new_planet(config: Dictionary) -> void:
 
 # Snapshots up to the current version still show the old planet.
 func _forget_planet() -> void:
+	experimenting = false
+	runs = []
+	_run_from = -1.0
+	_still_at = -1.0
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
 	sim.keep_safe_point(Game.slot_absolute_path(Game.SAFE_SLOT), "Last safe point")
 	_safe_ms = -100000
@@ -610,6 +619,8 @@ func _forget_planet() -> void:
 		globe.set_region(Vector3.UP, 0.0, false, 0.0)
 		if Globe.is_society(globe.overlay):
 			set_overlay(0)  # another planet: its own views, if it has a society
+	if flat_map:
+		flat_map.forget()
 	_planet_gen += 1
 	ledger_book = {}
 	_ledger_key = ""
@@ -653,6 +664,7 @@ func _forget_planet() -> void:
 		ui.part2.forget_wars()
 		ui.part2.reset_readings()
 		ui.shell.reset()
+		ui.hide_interrupt()   # why time stopped in the world before
 
 
 func set_params(params: Dictionary) -> void:
@@ -669,7 +681,9 @@ func set_speed(index: int) -> void:
 			ui.flash("A generation is passing. Pause to stop it where it is.")
 		return
 	if locked() and index > max_speed_index() and ui:
-		if play_mode() == MODE_CHRONICLES:
+		if observing():
+			ui.flash("Live time runs at up to %s. Jump lets 10, 30 or 100 years pass at once." % state["speed_names"][max_speed_index()])
+		elif play_mode() == MODE_CHRONICLES:
 			ui.flash("Chronicles runs at up to %s. A skip of 30 years is earned: see Generations." % state["speed_names"][max_speed_index()])
 		elif play_mode() == MODE_SANDBOX:
 			ui.flash("Sandbox runs at up to %s. Use Time Jump to move decades forward." % state["speed_names"][max_speed_index()])
@@ -691,17 +705,56 @@ func run_to_event() -> void:
 
 # Set the player's pause preferences before time can advance in Part 2.
 func _sync_attention() -> void:
-	var level: int = int(Game.settings.get("attention", Game.ATTENTION_DEFAULT))
-	if level != _attention_sent:
+	var level := stop_level()
+	# The core starts a new world's people with its own level, so what it holds is compared too.
+	var held := int(state.get("society", {}).get("attention", level))
+	if level != _attention_sent or (locked() and held != level):
 		_attention_sent = level
 		sim.set_attention(level)
-	var ov: Dictionary = Game.settings.get("news_overrides", {})
+	var ov: Dictionary = Game.settings.get("news_overrides", {}).duplicate()
+	if observing():   # what asks the player to act is told in the news, and stops no one who only watches
+		for k in WATCHING_QUIET:
+			ov.get_or_add(k, 2)
 	var ov_key := str(ov)
 	if ov_key != _overrides_sent:
 		_overrides_sent = ov_key
 		sim.set_news_override(-1, 0)
 		for k in ov:
 			sim.set_news_override(int(k), int(ov[k]))
+
+
+# The stretches of years let run since this world was opened, for catching up on them: [from, to], the
+# newest last. Not saved. A run shorter than a year goes on into the next one.
+var runs: Array = []
+var _run_from := -1.0
+var _still_at := -1.0   # the year time last stood at
+const RUNS_KEPT := 3
+
+
+func _sync_runs() -> void:
+	if not locked():
+		return
+	var now := float(state.get("era_years", 0.0))
+	if now < _run_from:
+		_run_from = -1.0   # another world
+	if not state.get("paused", false):
+		if _run_from < 0.0:
+			_run_from = _still_at if _still_at >= 0.0 and _still_at <= now else now
+		return
+	_still_at = now
+	if _run_from >= 0.0 and now - _run_from >= 1.0:
+		runs.append([_run_from, now])
+		if runs.size() > RUNS_KEPT:
+			runs.pop_front()
+		_run_from = -1.0
+
+
+# What may stop time (sim/society.h, Attention). A world that is not managed stops for nothing unless
+# the watcher chooses it.
+func stop_level() -> int:
+	if managing():
+		return int(Game.settings.get("attention", Game.ATTENTION_DEFAULT))
+	return Game.WATCH_STOP_LEVELS[clampi(int(Game.settings.get("watch_stops", 0)), 0, Game.WATCH_STOP_LEVELS.size() - 1)]
 
 
 # What stopped time: the bar's icon and a pin where it happened (TimeNote has the words).
@@ -883,6 +936,7 @@ func _sync_era() -> void:
 	if era != 1:
 		return
 	if was != 1:
+		_overrides_sent = ""   # the new people's news has none of the player's choices yet
 		# Entering Part 2, by a commit or a load: whatever stopped time
 		# before (a loaded game's last banner) is history, not news.
 		_interrupt_seen = float(state.get("society", {}).get("interrupt", {}).get("years", -1.0))
@@ -950,6 +1004,26 @@ func _on_named(species_name: String) -> void:
 func toggle_region_view() -> void:
 	if not locked():
 		return
+	if is_thematic():
+		var cur_d := view_dist()
+		var regional_d := rig.thematic_min_dist
+		if cur_d <= maxf(regional_d * 1.4, 0.35):
+			travel.forget()
+			if flat_map_active():
+				flat_map.fly_to(view_target_dir(), GameShell.PLANET)
+			else:
+				rig.fly_to(rig.target, GameShell.PLANET)
+			ui.flash(Controls.text("Whole planet map · {toggle_close_up} returns to regional scale"))
+		else:
+			var at := view_target_dir()
+			if not sim.knows_place(at):
+				at = sim.nearest_known_place(at)
+			if flat_map_active():
+				flat_map.fly_to(at, regional_d)
+			else:
+				rig.fly_to(at, regional_d)
+			ui.flash("Regional thematic view")
+		return
 	if rig.destination_dist() < RegionView.NEAR_TOP:
 		if not (rig.flying() and not _planet_from.is_empty()):   # turned round on the way down: the view it was going back to
 			_planet_from = ui.shell.pose()
@@ -1000,11 +1074,38 @@ func toggle_history() -> void:
 		history_panel.toggle()
 
 
+func toggle_atlas() -> void:
+	if interface_hidden or not locked() or ui == null or ui.shell == null:
+		return
+	if ui.shell.showing() == "atlas":
+		ui.shell.back()
+		return
+	# Preserve the player's current settlement or people context when entering the Atlas.
+	var cur: String = ui.shell.showing()
+	var about: Dictionary = ui.shell.about()
+	if cur == "place" and int(about.get("group", -1)) >= 0:
+		ui.shell.open_atlas("settlement", int(about["group"]), "push")
+	elif cur == "people" and int(about.get("people", -1)) >= 0:
+		ui.shell.open_atlas("people", int(about["people"]), "push")
+	else:
+		ui.shell.open_atlas("", -1, "push")
+
+
 # Sprint 8: opens the record at an entry and what it traces back to (an old
 # village site's story, back to the flood and what caused it).
 func show_record_chain(record_id: int) -> void:
 	if not interface_hidden:
 		history_panel.show_chain(record_id)
+
+
+# From the Chronicle or the record to what an entry is about: its place, or else its people, with the
+# entry and what led to it open beside it. Only the view moves; the world goes on from where it is.
+func visit_moment(e: Dictionary) -> void:
+	if e.get("has_place", false):
+		travel.to_record(e)
+	elif int(e.get("people", -1)) >= 0:
+		ui.shell.open("people", {"people": int(e["people"])}, "push")
+	show_record_chain(int(e["id"]))
 
 
 # Closes what lies over the map and the workspace (the ledger, the help); false if neither was open.
@@ -1174,6 +1275,62 @@ func free_play() -> bool:
 	return locked() and not bool(mode_rules().get("pays", true))
 
 
+# --- Watching (Simulation First, January 1, 2027) -----------------------------------------------
+
+const WATCHING_QUIET := [0, 3, 9, 15]   # Game.PAUSE_EVENTS: food and raid warnings, Mana, signs under the ground
+
+
+# The management layer that Simulation First retired is brought back by a setting (Options), whole: every gate
+# on it asks here or can_shape. The simulation underneath is the same either way.
+func managing() -> bool:
+	return bool(Game.settings.get("management", false))
+
+
+# A world that is watched: Chronicles, with that layer away.
+func observing() -> bool:
+	return locked() and not managing() and not sandbox_world()
+
+
+# A world that was made a Sandbox (every new world is Chronicles).
+func sandbox_world() -> bool:
+	return locked() and play_mode() == MODE_SANDBOX
+
+
+# A watcher's experimental tools (rain, rivers, land, what it holds), free. How they belong in watching is
+# undecided, so they are opened by hand, are marked while open and close with the world.
+var experimenting := false
+
+
+func set_experimenting(on: bool) -> void:
+	experimenting = on and observing()
+	if playtest:
+		playtest.sync_core()
+	if experimenting:
+		return
+	set_tool(-1)
+	if ui and ui.shell:
+		ui.shell.show_powers(false)
+
+
+# Whether the player may change the land and its weather once people live on it: freely in Sandbox or with
+# the experimental tools open, for Mana under management.
+func can_shape() -> bool:
+	return managing() or free_play()
+
+
+# Whether a panel of the age of life (Part2Hud.PANELS) may be opened now. A Flame carried in an older save can
+# always be seen, and ended: while it burns no years can be let pass.
+func panel_open_to_player(id: String) -> bool:
+	match id:
+		"flame":
+			return managing() or bool(state.get("society", {}).get("flame", {}).get("active", false))
+		"acumen", "promises", "bowl":
+			return managing()
+		"powers", "power", "weather":
+			return can_shape()
+	return true
+
+
 func jumping() -> bool:
 	return bool(state.get("society", {}).get("jump", {}).get("running", false))
 
@@ -1201,7 +1358,10 @@ func show_problem(direction: Vector3) -> void:
 # Turns the view to a place on the planet (from the history), at a distance
 # from the planet's centre.
 func show_place(direction: Vector3, distance: float) -> void:
-	rig.focus_on(direction, distance)
+	if flat_map_active():
+		flat_map.fly_to(direction, maxf(distance - 1.0, rig.thematic_min_dist))
+	else:
+		rig.focus_on(direction, distance)
 
 
 # Fit both ends of a pinned weather transfer beside the workspace.
@@ -1271,6 +1431,10 @@ func set_wind_turn(turn: int) -> void:
 # Arm a dock tool, or clear the current selection (-1).
 func set_tool(tool: int) -> void:
 	if tool >= 0 and not locked():
+		return
+	if tool >= 0 and not can_shape():
+		if ui:
+			ui.flash("This world is watched. A Sandbox world can be changed.")
 		return
 	weather_target = Vector3.ZERO
 	weather_for = -1
@@ -1535,9 +1699,108 @@ func set_tool_target(direction: Vector3) -> void:
 	_preview_asked_ms = 0
 
 
-# The place on the globe under a screen point.
+# --- Cartography projection & unified screen/sphere transforms ---------------------
+
+func is_thematic() -> bool:
+	return globe != null and globe.overlay != 0
+
+
+func thematic_projection() -> String:
+	var p := String(Game.settings.get("thematic_projection", "flat"))
+	return p if p in ["flat", "globe"] else "flat"
+
+
+func should_use_flat_map() -> bool:
+	return is_thematic() and thematic_projection() == "flat" and not globe.raw_cells \
+		and not Game.forming() and not (journey != null and journey.playing) \
+		and not (start_picker != null and start_picker.is_open)
+
+
+func flat_map_active() -> bool:
+	return flat_map != null and flat_map.active
+
+
+func set_thematic_projection(mode: String) -> void:
+	var clean := "globe" if mode == "globe" else "flat"
+	if thematic_projection() == clean:
+		_sync_cartography_mode()
+		return
+	Game.set_setting("thematic_projection", clean)
+	_sync_cartography_mode()
+	if ui and ui.layers:
+		ui.layers.sync_projection()
+
+
+func toggle_map_projection() -> void:
+	var next := "globe" if thematic_projection() == "flat" else "flat"
+	set_thematic_projection(next)
+	if ui:
+		if is_thematic():
+			ui.flash("Flat 2D map (Equal Earth)" if next == "flat" else "3D thematic globe")
+		else:
+			ui.flash("Thematic maps will open in %s" % ("2D flat map (Equal Earth)" if next == "flat" else "3D globe"))
+
+
+func _sync_cartography_mode() -> void:
+	if flat_map == null or globe == null:
+		return
+	var want_flat := should_use_flat_map()
+	flat_map.set_active(want_flat, true)
+	if world_root != null:
+		world_root.visible = not Game.forming() and not want_flat
+	if _stars != null:
+		_stars.visible = not Game.forming() and not want_flat
+	if want_flat:
+		if sun_light != null:
+			sun_light.visible = false
+			sun_light.shadow_enabled = false
+		if air != null:
+			air.visible = false
+		if _land_contact != null:
+			_land_contact.visible = false
+		if world_env != null and world_env.environment != null:
+			world_env.environment.ssao_enabled = false
+			world_env.environment.ssil_enabled = false
+	elif is_thematic() and rig != null:
+		rig._lens_goal = 1.0
+		rig.lens = 1.0
+		rig._target_dist = maxf(rig._target_dist, rig.thematic_min_dist)
+	if society_view != null:
+		society_view.apply_view_settings()
+	if ui != null and ui.layers != null:
+		ui.layers.sync_projection()
+
+
+# The place on the planet under a screen point (2D Equal Earth map or 3D globe).
 func pick(screen_pos: Vector2) -> Vector3:
+	if flat_map_active():
+		return flat_map.pick(screen_pos)
 	return rig.pick(screen_pos)
+
+
+# Unified screen projection for world overlays (AtlasOverlay, MapMarks, etc.).
+func is_point_behind(pos: Vector3) -> bool:
+	if flat_map_active():
+		return pos.length_squared() < 1e-12
+	return rig.behind(pos)
+
+
+func point_on_screen(pos: Vector3) -> Vector2:
+	if flat_map_active():
+		return flat_map.project(pos.normalized())
+	return rig.screen_point(pos)
+
+
+func view_target_dir() -> Vector3:
+	if flat_map_active():
+		return flat_map.target_dir()
+	return rig.target
+
+
+func view_dist() -> float:
+	if flat_map_active():
+		return flat_map.current_dist()
+	return rig.dist
 
 
 func geological_pulse(kind: int) -> void:
@@ -1771,6 +2034,7 @@ func _sync_plates() -> void:
 func set_overlay(index: int) -> void:
 	if Globe.is_society(index) and not locked():
 		return  # the society views are Part 2's
+	var was_thematic := is_thematic()
 	globe.set_overlay(index)
 	if region_view:
 		region_view.set_overlay(globe.overlay)
@@ -1781,6 +2045,12 @@ func set_overlay(index: int) -> void:
 	if Globe.is_society(index):
 		_society_key = ""  # draw the new view as soon as it is built
 		_society_ms = -100000
+	if is_thematic() and not was_thematic and rig != null:
+		rig._lens_goal = 1.0
+		rig.lens = 1.0
+		if rig._target_dist < rig.thematic_min_dist:
+			rig._target_dist = rig.thematic_min_dist
+	_sync_cartography_mode()
 	if ui:
 		if index == Globe.HARDSHIPS and not locked():
 			if not ui.shell.showing() == "build":
@@ -1811,7 +2081,7 @@ func load_slot(slot: String, paused := false) -> void:
 	sim.load_bytes(bytes)
 	if paused:
 		sim.set_paused(true)  # right behind the load: whatever else is asked for may wait for ticks
-	sim.set_attention(int(Game.settings.attention))
+	sim.set_attention(stop_level())
 	var info: Dictionary = SimCore.read_save_info(bytes.slice(0, 8192))
 	slot_name = String(info.get("name", slot)) if not slot.begins_with(Game.AUTOSAVE_SLOT) else ""
 	selected_cell = -1
@@ -1866,6 +2136,7 @@ func _sync_earth_units() -> void:
 func _sync_developer_mode() -> void:
 	if globe.raw_cells != Game.dev("dev_raw_cells"):
 		globe.set_raw_cells(not globe.raw_cells)
+		_sync_cartography_mode()
 	if playtest:
 		playtest.sync_core()
 	var on: bool = Game.dev("dev_engine_ranges")
@@ -1985,11 +2256,14 @@ func _process(_delta: float) -> void:
 				_sync_fate()
 				_sync_moon()
 				_sync_era()
+				_sync_runs()
 				if not locked():
 					region_view.sync_planet(state)
 		t = _prof("sync_era", t)
 		_sync_developer_mode()
 		_sync_earth_units()
+		if locked():
+			_sync_attention()   # what stops time depends on the mode, which may just have been chosen
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
 			_saves_seen = saves
@@ -2052,6 +2326,13 @@ func _update_sun_from_state() -> void:
 		_sun_rate = -TAU * (1.0 / sidereal_years - cos(tilt) / year_years)
 
 
+# A pause is a true pause: history and everything drawn of the world stand still. The camera and the
+# interface go on. Whatever animates the world asks here. To watch a living scene while history hardly
+# moves there is the slowest speed, a second a second.
+func motion_running() -> bool:
+	return not state.get("paused", false)
+
+
 # Sprint 11: Part 2's speed nearest to so many years a second (the scripts
 # name speeds by what they are, not by their place in the list).
 static func part2_speed(years_per_second: float) -> int:
@@ -2096,7 +2377,7 @@ func _update_sun() -> void:
 	var locked: bool = params.get("tidally_locked", false)
 	if journey.playing:
 		flow_time += delta * journey.rush()
-	elif not paused:
+	elif motion_running():
 		flow_time += delta
 	var elapsed := Time.get_ticks_usec() / 1e6 - _sun_time
 	var real := _sun_base.rotated(Vector3.UP, _sun_rate * earth_years_per_second() * minf(elapsed, 0.5))
@@ -2152,7 +2433,7 @@ func _update_sun() -> void:
 	globe.set_sun(sun, day_night)
 	_sync_lighting_and_globals(sun, day_night)
 	moon_view.sun_dir = sun
-	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
+	moon_view.advance(delta, motion_running(), Game.settings.reduce_motion)
 	weather_view.advance(delta)
 	event_view.advance(delta, flow_time, sun, day_night, Game.settings.reduce_motion)
 	flow_view.advance(delta, flow_time, Game.settings.reduce_motion)
@@ -2180,6 +2461,19 @@ const CONTACT_KM := Vector2(0.65, 1.25)
 # Synchronizes the real DirectionalLight3D sun, zoom-adaptive SSAO/shadow cascades,
 # and global shader uniforms (u_camera_altitude, u_zoom_blend, u_planet_time).
 func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
+	if flat_map_active():
+		RenderingServer.global_shader_parameter_set("u_planet_time", 0.0 if Game.settings.reduce_motion else flow_time)
+		if sun_light:
+			sun_light.visible = false
+			sun_light.shadow_enabled = false
+		if _land_contact:
+			_land_contact.visible = false
+		if air:
+			air.visible = false
+		if world_env and world_env.environment:
+			world_env.environment.ssao_enabled = false
+			world_env.environment.ssil_enabled = false
+		return
 	var eye := Game.stage.eye() if Game.forming() else rig.eye()
 	var altitude := maxf(eye.length() - 1.0, 0.0015)
 	var zoom_blend := clampf(smoothstep(0.06, 0.55, altitude), 0.0, 1.0)
@@ -2517,9 +2811,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		if _right_down:
 			_right_moved += mm.relative.length()
-			rig.drag(mm.relative)
+			if flat_map_active():
+				flat_map.drag(mm.relative)
+			else:
+				rig.drag(mm.relative)
 		elif _middle_down:
-			rig.orbit(mm.relative)
+			if not flat_map_active():
+				rig.orbit(mm.relative)
 		elif _left_down:
 			_drag_moved += mm.relative.length()
 			if hand.working():
@@ -2582,6 +2880,12 @@ func _poll_camera(delta: float) -> void:
 		return
 	_interrupt_left()
 	move = move.limit_length(1.0)
+	if flat_map_active():
+		if move != Vector2.ZERO:
+			flat_map.drag(move * CAMERA_PAN_PX * delta)
+		if zoom != 0.0:
+			flat_map.zoom(zoom * CAMERA_ZOOM_STEPS * delta)
+		return
 	if move != Vector2.ZERO:
 		rig.drag(move * CAMERA_PAN_PX * delta)
 	if turn != 0.0 or tilt != 0.0:
@@ -2621,6 +2925,9 @@ func _wheel(mb: InputEventMouseButton) -> void:
 		shape_reach_by(1 if up else -1)
 	elif not sideways:
 		_interrupt_left()
+		if flat_map_active():
+			flat_map.zoom(1.0 if up else -1.0, mb.position)
+			return
 		# Toward the point under the pointer, as map apps do. Close by the place selected, toward that
 		# place itself: from high up a pointer a little off a town is kilometres off it.
 		rig.zoom(1.0 if up else -1.0, _selected_near(mb.position) if not rig.held else Vector3.ZERO)
@@ -2755,6 +3062,8 @@ func do_action(id: String) -> void:
 			cancel(false)
 		"map_view_next", "map_view_prev":
 			set_overlay(posmod(globe.overlay + (1 if id == "map_view_next" else -1), Globe.OVERLAYS.size()))
+		"toggle_map_projection":
+			toggle_map_projection()
 		"toggle_water_preview":
 			if water_preview:
 				water_preview.toggle()
@@ -2797,6 +3106,9 @@ func do_action(id: String) -> void:
 		"record":
 			if locked():
 				toggle_history()
+		"atlas":
+			if locked():
+				toggle_atlas()
 		"chronicles":
 			if locked():
 				toggle_chronicles()
@@ -2852,12 +3164,17 @@ func cancel(from_click: bool) -> void:
 # Home: the homeland close up. Before the age of life, the selected place.
 func focus_home() -> void:
 	if locked():
-		if region_view.close:
+		if flat_map_active():
+			flat_map.fly_to(region_view.center, rig.thematic_min_dist)
+		elif region_view.close:
 			travel.over(region_view.center)
 		else:
 			come_down(false, region_view.center)
 	elif selected_cell >= 0 and _selected_dir != Vector3.ZERO:
-		rig.focus_on(_selected_dir, rig.target_distance, 0.6)
+		if flat_map_active():
+			flat_map.fly_to(_selected_dir, flat_map.current_dist())
+		else:
+			rig.focus_on(_selected_dir, rig.target_distance, 0.6)
 
 
 # The sun, the moon and the clouds can each be hidden (sprint 4, Connie's
@@ -2879,8 +3196,11 @@ func toggle_view(key: String) -> void:
 
 
 func _apply_view_settings() -> void:
+	if rig != null:
+		rig.set_thematic_min_dist(float(Game.settings.get("thematic_min_dist", CameraRig.THEMATIC_MIN_DIST)))
 	if society_view:
 		society_view.apply_view_settings()
+	_sync_cartography_mode()
 	globe.set_show_sun(Game.settings.show_sun)
 	globe.set_show_clouds(Game.settings.show_clouds)
 	moon_view.show_moon = Game.settings.show_moon
@@ -2907,13 +3227,29 @@ func _select_at(screen_pos: Vector2) -> void:
 			return
 		var ruin: Dictionary = society_view.ruin_at(screen_pos)
 		if not ruin.is_empty():
+			if ui.shell.showing() == "atlas":
+				var rkey := String(ruin.get("atlas_key", ""))
+				if rkey != "":
+					playtest.clicked(screen_pos, dir, "an old site in Atlas (%s)" % rkey)
+					ui.shell.open_atlas("ruin", rkey)
+					return
 			playtest.clicked(screen_pos, dir, "an old site (record %d)" % int(ruin["record"]))
 			show_record_chain(int(ruin["record"]))
 			return
 		var info: Dictionary = society_view.hover_info(screen_pos)
 		if info.has("site"):
 			playtest.clicked(screen_pos, dir, _place_hit(info))
-			ui.shell.select_place(int(info["group"]))
+			if ui.shell.showing() == "atlas":
+				ui.shell.open_atlas("settlement", int(info["group"]))
+			else:
+				ui.shell.select_place(int(info["group"]))
+			return
+		if ui.shell.showing() == "atlas":
+			var pid: int = sim.land_people_at(dir)
+			if pid >= 0:
+				playtest.clicked(screen_pos, dir, "people %d in Atlas" % pid)
+				ui.shell.open_atlas("people", pid)
+				return
 			return
 		if info.has("pair_a"):   # before the river it crosses: a click takes what the tip named
 			playtest.clicked(screen_pos, dir, "a trade route (places %d and %d)" % [int(info["pair_a"]), int(info["pair_b"])])

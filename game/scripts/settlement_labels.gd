@@ -10,6 +10,7 @@ extends RefCounted
 
 const LAYOUT_MS := 150
 const MAX_NAMES := 44
+const MAX_WATCHED := 18             # fewer in a world that is watched: the land, and its great places, come first
 const FADE_PER_S := 7.0
 const INK := Color(0.055, 0.04, 0.03, 0.92)
 
@@ -123,8 +124,9 @@ func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float)
 	if _size_cache.size() > 4096:
 		_size_cache.clear()
 	var nc := _cand_ids.size()
+	var most := MAX_WATCHED if view.main.observing() else MAX_NAMES
 	for ci in nc:
-		if want.size() >= MAX_NAMES:
+		if want.size() >= most:
 			break
 		var cell: int = _cand_cells[ci]
 		if cam_dist > float(MapSymbols.NAME_RANGE[cell]):

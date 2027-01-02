@@ -70,6 +70,11 @@ func run(main_node: Node) -> int:
 	_remove_save_folder()  # a stopped run with the same process number may have left one
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
 
+	# The retired management layer stays whole behind its setting, so most of this test plays with it on;
+	# _check_watching plays the world as it opens by default.
+	_check(Game.settings.management == false, "the world is watched unless the management layer is brought back")
+	Game.settings.management = true
+
 	# The title screen names the build's commit.
 	var sha := String(SimCore.build_info().get("sha", ""))
 	_check(TitleScreen.build_text().begins_with("Build " + sha) and sha.length() >= 7, "the title screen names the build's commit (%s)" % sha)
@@ -86,6 +91,7 @@ func run(main_node: Node) -> int:
 	main.set_overlay(Globe.HARDSHIPS)
 	_check(main.globe.overlay == Globe.HARDSHIPS and main.ui.hardships._cards.size() == 9, "the hardship overlay has nine selectable maps")
 	_check(main.ui.hardships._textures.size() == 9 and main.ui.hardships.selected >= 0, "the cards and the globe have the survey textures")
+	await _check_hardship_layers_stay_put()
 	main.set_overlay(0)
 
 	# The living planet and the mini maps.
@@ -985,6 +991,52 @@ func _age_of_life() -> void:
 	main.history_panel._clear_chain()
 	main.toggle_history()
 	await _wait_for(func(): return not main.history_panel.is_visible_in_tree(), 2.0)
+	# Historical Atlas: open from Chronicles, scrub timeline without altering simulation, browse, and exit cleanly.
+	var era_before_atlas := float(main.state.get("era_years", 0.0))
+	var pose_before_atlas: Dictionary = main.ui.shell.pose()
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	main.do_action("atlas")
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.ui.shell.showing() == "atlas" and main.society_view.atlas_overlay.is_active(),
+		"Historical Atlas opens via action and activates its map overlay")
+	var atlas_page = main.ui.shell._page
+	_check(atlas_page != null and not atlas_page._dossier.is_empty(),
+		"Historical Atlas selects an initial recorded subject")
+	if atlas_page != null:
+		atlas_page._set_scrub_year(1)
+		await tree.process_frame
+		_check(atlas_page._scrub_year == 1 and absf(float(main.state.get("era_years", 0.0)) - era_before_atlas) < 1e-6,
+			"scrubbing Historical Atlas year does not rewind or alter simulation time")
+		atlas_page.select_subject("people", 0, false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._kind == "people" and atlas_page._id == 0,
+			"Historical Atlas switches cleanly to a people's lineage")
+		# Removed/missing ruin or event must stay explicitly unavailable (never silently replaced).
+		atlas_page.select_subject("ruin", "ruin:missing:0000000000000000:0:0:0:0:00000000", false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._unavailable and atlas_page._dossier.is_empty() and atlas_page._kind == "ruin"
+			and not main.society_view.atlas_overlay.is_active(),
+			"missing ruin shows unavailable state and clears map overlay instead of jumping to another site")
+		atlas_page.select_subject("ruin", 0, false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._unavailable and atlas_page._dossier.is_empty() and atlas_page._kind == "ruin",
+			"legacy integer ruin index is rejected as unavailable instead of resolving an arbitrary mark")
+		atlas_page.select_subject("event", 9999999, false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._unavailable and atlas_page._dossier.is_empty() and atlas_page._kind == "event",
+			"missing event id shows unavailable state instead of jumping to another subject")
+	main.ui.shell.close()
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.ui.shell.showing() != "atlas" and not main.society_view.atlas_overlay.is_active(),
+		"exiting Historical Atlas clears its map overlay and returns to Chronicles play")
+	main.ui.shell.restore_pose(pose_before_atlas)
 	# Sprint 7: the peoples, renaming, the chronicles, the river tool.
 	var so: Dictionary = main.state["society"]
 	_check(so["peoples"].size() >= 1 and String(so["peoples"][0]["name"]) == "the Flowfolk", "the first people carry the species' name")
@@ -1314,6 +1366,8 @@ func _age_of_life() -> void:
 		await _wait_for(func(): return not main.rig.flying(), 6.0)
 		for _i in 3:
 			await tree.process_frame
+		_check(is_equal_approx(RegionView.EXAGGERATION, SimCore.close_relief()),
+			"the land close up is as high as its places, roads and harbours are laid out for")
 		_check(main.region_view.close and main.society_view._settle_key.begins_with("true|%.3f|" % RegionView.EXAGGERATION),
 			"and flying back down places them on the close-up land (close %s key %s dist %.4f target_over_terrain %s)" % [
 				str(main.region_view.close), main.society_view._settle_key, main.rig.dist, str(main.region_view.terrain_at(main.rig.target))])
@@ -1351,6 +1405,10 @@ func _age_of_life() -> void:
 	_timing_start("Part 2: Chronicles branch and playtest tools")
 	await _check_chronicles_branch(hud)
 	await _check_playtest_tools()
+	_timing_start("Part 2: watching")
+	await _check_watching(hud)
+	_timing_start("Part 2: cartography and zoom policy")
+	await _check_cartography()
 	_timing_start("Part 2: beasts and return to worldbuilding")
 	await _check_beasts()
 	# Back to the designed world, to begin again.
@@ -2070,6 +2128,494 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	await _check_shell(hud, g)
 
 
+# Simulation First: the same Chronicles world with the management layer off, which is how the game opens.
+func _check_watching(hud: Part2Hud) -> void:
+	var shell: GameShell = main.ui.shell
+	hud.close_readings()
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	var held: float = main.state.society.mana
+	Game.set_setting("management", false)
+	await _wait_for(func(): return main.state["playtest"]["observing"] and int(main.state["max_speed_index"]) == 9, 5.0)
+	_check(main.observing() and int(main.state["max_speed_index"]) == 9, "watched, Chronicles can run at any of the people's speeds")
+	hud.update(main.state, true)
+	await tree.process_frame
+	await tree.process_frame
+	_check(not (shell._mana.get_parent() as Control).is_visible_in_tree() and not shell._powers.is_visible_in_tree() and not shell._gen.is_visible_in_tree()
+		and shell._scales.is_visible_in_tree() and shell._atlas.is_visible_in_tree(), "the bar has the scales of the world and Atlas where the purses and powers were")
+	# What is left of the management layer cannot be opened by a key either.
+	_act("flame")
+	for panel in ["flame", "acumen", "promises", "powers"]:
+		hud.toggle_panel(panel)
+		await tree.process_frame
+		_check(not shell.panel_open(panel) and main.state["paused"], "%s stays put away" % panel)
+	main.set_tool(0)
+	_check(main.weather_tool < 0, "no weather can be taken in hand")
+	# From orbit to the street and back.
+	for to in [0, 1, 2]:
+		shell.go_scale(to)
+		await _wait_for(func(): return not main.rig.flying(), 10.0)
+		await tree.process_frame
+		await tree.process_frame
+		_check(shell.scale_now() == to and (shell._scales.get_child(to) as Button).button_pressed, "%s takes the view there, and says so" % ["Planet", "Region", "Place"][to])
+	# The pages: what happened and where, and nothing to buy or obey.
+	shell.open("world", {}, "new")
+	await tree.process_frame
+	var said := _said(shell._page)
+	_check(said.contains("What shaped this world") and said.contains("Places to visit") and not said.contains("Mana") and not said.contains("Acumen") and not said.contains("Next decision"),
+		"the World page tells of the world, and asks for nothing")
+	var g: Dictionary = main.groups()[0]
+	for tab in [0, 1]:
+		shell.open("place", {"group": int(g["id"]), "tab": tab}, "new")
+		await tree.process_frame
+		said = _said(shell._page)
+		_check(not said.contains("Mana") and not said.contains("What you can do here") and (tab == 1 or said.contains("What happened here")), "a place's page (%d) tells of the place" % tab)
+	shell.open("land", {"group": int(g["id"]), "direction": g["direction"]}, "new")
+	await tree.process_frame
+	said = _said(shell._page)
+	_check(shell.showing() == "land" and not said.contains("Mana") and not said.contains("Plan"), "its land can be read, and not changed")
+	main.toggle_history()
+	await tree.create_timer(0.3).timeout
+	_check(shell.panel_open("record") and not _said(main.history_panel).contains("Mana +"), "the record tells what happened without what it paid")
+	# The guide: go somewhere, let years pass, find out what changed.
+	shell.close()
+	shell.guide.replay()
+	await _wait_for(func(): return shell.guide.visible and shell.guide._title.text.begins_with("1 of 3"), 5.0)
+	shell.guide._action.pressed.emit()
+	await _wait_for(func(): return Game.settings.guide_people == 1, 5.0)
+	_check(shell.place_shown() == shell.guide._group and Game.settings.guide_people == 1, "the guide begins with a visit")
+	# Ten years at once, unearned.
+	var from := float(main.state.era_years)
+	_check(main.state.society.jump.get("can", false), "years may be let pass at any time")
+	main.take_generation_jump(10.0)
+	await _wait_for(func(): return main.jumping(), 5.0)
+	await _wait_for(func(): return not main.jumping() and main.state.get("paused", false), 120.0)
+	_check(absf(float(main.state.era_years) - from - 10.0) < 0.01, "ten years pass at once (%.2f)" % (float(main.state.era_years) - from))
+	await _wait_for(func(): return shell.showing() == "report", 5.0)
+	_check(shell.showing() == "report" and _said(shell._page).contains("People in the known world"), "and the page tells what changed")
+	await _wait_for(func(): return Game.settings.guide_people == 2, 5.0)
+	_check(Game.settings.guide_people == 2, "which is the guide's last step")
+	await _wait_for(func(): return shell.guide._secondary.visible, 5.0)
+	shell.guide._secondary.pressed.emit()
+	await tree.process_frame
+	_check(Game.settings.guide_people == -1 and not shell.guide.visible, "and it ends when asked to")
+	# A save keeps none of this, and is watched again when it opens.
+	var saves: int = main.state.get("saves_done", 0)
+	main.save_to_slot("Flow test, watched")
+	await _wait_for(func(): return main.state.get("saves_done", 0) > saves, 20.0)
+	var planets: int = main._planet_wanted
+	main.load_slot("flow_test_watched")
+	await _wait_for(func(): return main._planet_wanted != planets and int(main.state.get("planet_serial", -1)) == main._planet_wanted, 30.0)
+	await _wait_for(func(): return int(main.state["max_speed_index"]) == 9 and main.state["playtest"]["observing"], 30.0)
+	_check(main.observing() and int(main.state["max_speed_index"]) == 9, "a save opens as a world that is watched")
+	await _check_chronicle()
+	# The management layer comes back whole.
+	Game.set_setting("management", true)
+	main.set_paused(true)
+	await _wait_for(func(): return not main.state["playtest"]["observing"] and int(main.state["max_speed_index"]) == 4, 5.0)
+	hud.update(main.state, true)
+	await tree.process_frame
+	await tree.process_frame
+	_check(int(main.state["max_speed_index"]) == 4 and (shell._mana.get_parent() as Control).is_visible_in_tree() and shell._powers.is_visible_in_tree() and not shell._scales.is_visible_in_tree()
+		and float(main.state.society.mana) >= held, "with the setting on, the earlier design is back with its Mana")
+	hud.close_readings()
+	shell.close()
+
+
+# Time and the chronicle, in the watched world: a pause is still, the slowest speed is a living scene,
+# events stop time only when asked to, and the record is read through without turning anything back.
+func _check_chronicle() -> void:
+	var shell: GameShell = main.ui.shell
+	shell.close()
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	# A true pause: nothing of the world moves, and the camera still does.
+	var flowed: float = main.flow_time
+	var era := float(main.state.era_years)
+	var entries: int = main.sim.get_record().size()
+	var from_dist: float = main.rig.destination_dist()
+	main.rig.fly_to(main.rig.target, from_dist * 1.5)
+	await tree.create_timer(0.5).timeout
+	_check(not main.motion_running() and main.flow_time == flowed and float(main.state.era_years) == era and main.sim.get_record().size() == entries,
+		"a pause holds the world and its history still")
+	_check(not is_equal_approx(main.rig.dist, from_dist), "and the camera goes on")
+	await _wait_for(func(): return not main.rig.flying(), 10.0)
+	# The slowest speed: the scene lives, history barely moves.
+	main.set_speed(0)
+	main.set_paused(false)
+	await _wait_for(func(): return not main.state.get("paused", true) and int(main.state.speed_index) == 0, 5.0)
+	flowed = main.flow_time
+	await tree.create_timer(1.0).timeout
+	var moved := float(main.state.era_years) - era
+	_check(main.motion_running() and main.flow_time > flowed, "at a second a second the scene moves")
+	_check(moved > 0.0 and moved < 1e-5, "and history advances, by seconds (%.3e years)" % moved)
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	era = float(main.state.era_years)
+	# Nothing stops time unless the watcher asks it to.
+	_check(Game.settings.watch_stops == 0 and int(main.state.society.attention) == 0, "by default no event stops time")
+	main.ui._pick_speed(201)
+	await _wait_for(func(): return int(main.state.society.attention) == 1, 5.0)
+	_check(Game.settings.watch_stops == 1 and int(main.state.society.attention) == 1, "the watcher can have turning points stop it")
+	main.ui._pick_speed(200)
+	await _wait_for(func(): return int(main.state.society.attention) == 0, 5.0)
+	# The speeds.
+	main.ui._fill_speed_menu()
+	var pop: PopupMenu = main.ui._speed_label.get_popup()
+	_check(pop.item_count == 2 + 10 + 4 and pop.get_item_text(pop.get_item_index(9)).begins_with("30 years/s"), "every speed is listed, stopping, and what may stop time")
+	main.ui._pick_speed(0)
+	await _wait_for(func(): return int(main.state.speed_index) == 0, 5.0)
+	_check(int(main.state.speed_index) == 0 and main.state.paused, "a speed can be chosen while time is stopped")
+	# The Chronicle and the record.
+	await _wait_for(func(): return main.news_feed.visible, 5.0)
+	_check(main.news_feed._title.text == "Chronicle" and main.news_feed._foot.text.contains("Read them"), "the Chronicle says what mattered since time last ran")
+	main.news_feed._refresh()   # as when more news comes and nothing that mattered has changed
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.news_feed._rows.get_child_count() > 0, "and its events stay while news comes in")
+	main.toggle_history()
+	await _wait_for(func(): return shell.panel_open("record"), 5.0)
+	main.history_panel._show_filter(1)
+	var told: Dictionary = main.sim.get_chronicle({"limit": 5})
+	_check(int(told.get("held", 0)) >= entries and not (told.get("moments", []) as Array).is_empty() and _said(main.history_panel).contains("kept, back to"),
+		"the record says how far back it goes")
+	var m: Dictionary = told.moments[-1]
+	var speed := int(main.state.speed_index)
+	main.visit_moment(m)
+	await _wait_for(func(): return shell.panel_open("record") and not main.rig.flying(), 10.0)
+	_check(main.history_panel._chain_from == int(m.id) and _said(main.history_panel).contains(String(m.text)), "an event opens at what it is about, with its context")
+	_check(float(main.state.era_years) == era and main.state.paused and int(main.state.speed_index) == speed, "and reading it turns nothing back")
+	main.history_panel._clear_chain()
+	main.history_panel._show_filter(0)
+	shell.close()
+	await _check_catching_up()
+	await _check_experiments()
+	await _check_new_entry()
+
+
+# A stretch let run can be read by itself, from the Chronicle and from the record.
+func _check_catching_up() -> void:
+	var shell: GameShell = main.ui.shell
+	var from := float(main.state.era_years)
+	main.set_speed(6)
+	main.set_paused(false)
+	await _wait_for(func(): return float(main.state.era_years) > from + 2.0, 30.0)
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false) and not main.runs.is_empty(), 5.0)
+	_check(not main.runs.is_empty() and float(main.runs[-1][1]) >= from + 2.0, "a stretch let run is remembered")
+	await tree.create_timer(0.3).timeout
+	main.news_feed._foot.pressed.emit()
+	await _wait_for(func(): return shell.panel_open("record"), 5.0)
+	_check(not main.history_panel._span.is_empty() and main.history_panel.find_child("AllYears", true, false) != null,
+		"the Chronicle's line opens those years")
+	(main.history_panel.find_child("AllYears", true, false) as Button).pressed.emit()
+	await tree.process_frame
+	_check(main.history_panel._span.is_empty() and main.history_panel.find_child("Run%d" % (main.runs.size() - 1), true, false) != null,
+		"and the whole record offers them again")
+	shell.close()
+
+
+# The environmental tools, in the same world: put away until opened, marked while open, and put away again.
+func _check_experiments() -> void:
+	var shell: GameShell = main.ui.shell
+	_check(not main.can_shape() and not main.experimenting, "a watched world's tools are put away")
+	main.set_experimenting(true)
+	await _wait_for(func(): return main.free_play() and main.can_shape(), 5.0)
+	_check(main.can_shape() and main.observing() and main.play_mode() == NameDialog.CHRONICLES and not main.sandbox_world(),
+		"opened, they are free and the world is still Chronicles")
+	shell.open("world", {}, "new")
+	await tree.process_frame
+	await tree.process_frame
+	_check(_said(shell._page).contains("Experiments") and shell._mode.text.contains("experimenting"), "and marked as experiments")
+	main.set_tool(0)
+	_check(main.weather_tool >= 0, "rain can be taken in hand")
+	main.set_experimenting(false)
+	await _wait_for(func(): return not main.free_play(), 5.0)
+	_check(not main.can_shape() and main.weather_tool < 0 and main.observing(), "put away, the hand is empty again")
+	shell.close()
+
+
+# A new world asks only for a name, and goes on as Chronicles.
+func _check_new_entry() -> void:
+	main.load_slot(Game.EMERGENCE_SLOT)
+	await _wait_for(func(): return main.name_dialog.is_open, 20.0)
+	main.name_dialog._edit.text = "Watchfolk"
+	_check(main.name_dialog._box.find_child("Mode%d" % NameDialog.SANDBOX, true, false) == null, "naming offers no choice of mode")
+	main.name_dialog._confirm()
+	await _wait_for(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES, 5.0)
+	_check(not main.name_dialog.is_open and int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES and not main.experimenting,
+		"one step and the world is Chronicles")
+	var planets: int = main._planet_wanted
+	main.load_slot("flow_test_watched")
+	await _wait_for(func(): return main._planet_wanted != planets and int(main.state.get("planet_serial", -1)) == main._planet_wanted, 30.0)
+	await _wait_for(func(): return main.state["playtest"]["observing"], 30.0)
+
+
+# Selecting any of the nine hardship categories updates only the thematic layer:
+# no automatic guided-tour flight, no target ring, and stale markers are cleared
+# on entry, category change, and switching away (in both 2D and 3D at both scales).
+func _check_hardship_layers_stay_put() -> void:
+	var rig: CameraRig = main.rig
+	var flat: FlatMapView = main.flat_map
+	var saved_proj: String = main.thematic_projection()
+	var saved_target: Vector3 = rig.target
+	var saved_dist: float = rig.target_distance
+	var saved_heading: float = rig.heading
+	var saved_tilt: float = rig.tilt_bias
+	# Pick an anchor away from any hardship reading's direction so a guided flight would clearly move.
+	var anchor := Vector3(0.42, 0.31, -0.85).normalized()
+	var stale := Vector3(-0.7, 0.5, 0.5).normalized()
+	var scales := [["planetary", 2.6], ["regional", maxf(rig.thematic_min_dist, 0.25)]]
+	var projs := ["globe", "flat"]
+	var all_ok := true
+	for proj in projs:
+		for sc in scales:
+			var dist: float = sc[1]
+			var want_flat: bool = proj == "flat"
+			main.set_overlay(0)
+			main.set_thematic_projection(proj)
+			rig.frame(anchor, dist, 0.0)
+			flat.frame(anchor, dist)
+			# Inject a stale marker before entering Hardships.
+			main.globe._set_surface("hardship_focus", stale)
+			main.set_overlay(Globe.HARDSHIPS)
+			if want_flat:
+				await _wait_for(func(): return flat._lookup_cells != null, 15.0)
+			for _f in 2:
+				await tree.process_frame
+			var entry_focus_3d: Vector3 = main.globe._smooth_material.get_shader_parameter("hardship_focus")
+			var entry_focus_2d: Vector3 = flat._material.get_shader_parameter("hardship_focus")
+			if entry_focus_3d != Vector3.ZERO or entry_focus_2d != Vector3.ZERO:
+				all_ok = false
+				_check(false, "hardship entry cleared stale marker (%s %s)" % [proj, sc[0]])
+			# Measure movement relative to the settled pose in this projection (2D planetary clamps zoom/lat to the full-world frame).
+			var start_dir: Vector3 = main.view_target_dir()
+			var start_dist: float = main.view_dist()
+			var order := [0, 1, 2, 3, 4, 5, 6, 7, 8, 2, 6, 0]
+			for idx in order:
+				# Inject a stale marker before every category change.
+				main.globe._set_surface("hardship_focus", stale)
+				main.ui.hardships._cards[idx].pressed.emit()
+				for _f in 2:
+					await tree.process_frame
+				var tex: Texture2D = main.ui.hardships._textures[idx]
+				var layer_3d: int = main.globe._smooth_material.get_shader_parameter("hardship_layer")
+				var layer_2d: int = flat._material.get_shader_parameter("hardship_layer")
+				var map_3d: Texture2D = main.globe._smooth_material.get_shader_parameter("hardship_map")
+				var map_2d: Texture2D = flat._material.get_shader_parameter("hardship_map")
+				var focus_3d: Vector3 = main.globe._smooth_material.get_shader_parameter("hardship_focus")
+				var focus_2d: Vector3 = flat._material.get_shader_parameter("hardship_focus")
+				var moved: float = main.view_target_dir().angle_to(start_dir)
+				var zoomed: float = absf(main.view_dist() - start_dist)
+				var ok: bool = main.globe.overlay == Globe.HARDSHIPS \
+					and main.ui.hardships.selected == idx \
+					and main.flat_map_active() == want_flat \
+					and layer_3d == idx and layer_2d == idx \
+					and map_3d == tex and map_2d == tex \
+					and focus_3d == Vector3.ZERO and focus_2d == Vector3.ZERO \
+					and moved < 0.005 and zoomed < 0.005
+				if not ok:
+					all_ok = false
+					_check(false, "hardship %d %s %s stayed put (moved=%.4f zoomed=%.4f layer=%d/%d focus=%s/%s flat=%s)" % [
+						idx, proj, sc[0], moved, zoomed, layer_3d, layer_2d, str(focus_3d), str(focus_2d), str(main.flat_map_active())])
+			# Switching away to True colour clears any stale marker.
+			main.globe._set_surface("hardship_focus", stale)
+			main.set_overlay(0)
+			for _f in 2:
+				await tree.process_frame
+			var exit_focus_3d: Vector3 = main.globe._smooth_material.get_shader_parameter("hardship_focus")
+			var exit_focus_2d: Vector3 = flat._material.get_shader_parameter("hardship_focus")
+			if exit_focus_3d != Vector3.ZERO or exit_focus_2d != Vector3.ZERO or main.flat_map_active():
+				all_ok = false
+				_check(false, "leaving hardships to True colour cleared marker (%s %s)" % [proj, sc[0]])
+	_check(all_ok, "all nine hardship layers preserve camera, projection, and clear target markers in 2D/3D at planetary and regional scales")
+	main.set_thematic_projection(saved_proj)
+	rig.frame(saved_target, saved_dist, saved_heading, saved_tilt)
+
+
+# Cartography, 2D flat thematic projection, thematic zoom policy, picking, Atlas and save/reopen.
+func _check_cartography() -> void:
+	var shell: GameShell = main.ui.shell
+	var rig: CameraRig = main.rig
+	var flat: FlatMapView = main.flat_map
+	var root_win := main.get_window()
+	var old_win_size := root_win.size
+	root_win.size = Vector2i(1280, 720)
+	var saved_proj := String(Game.settings.get("thematic_projection", "flat"))
+	var saved_limit := float(Game.settings.get("thematic_min_dist", CameraRig.THEMATIC_MIN_DIST))
+	var saved_mgmt := bool(Game.settings.get("management", false))
+	Game.set_setting("management", false)
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	main.set_overlay(0)
+	await tree.process_frame
+	await tree.process_frame
+
+	# 1. True colour allows full orbit-to-street close zoom.
+	var groups: Array = main.groups()
+	_check(not groups.is_empty(), "cartography check has settlements")
+	var lead: Dictionary = groups[0]
+	for g in groups:
+		if float(g["population"]) > float(lead["population"]):
+			lead = g
+	var lead_dir: Vector3 = (lead["direction"] as Vector3).normalized()
+	rig.frame(lead_dir, 0.0005, 0.0)
+	await tree.process_frame
+	await tree.process_frame
+	_check(rig.dist < 0.002 and not main.flat_map_active() and main.world_root.visible,
+		"True colour permits close-up ground exploration (dist=%.5f)" % rig.dist)
+
+	# 2. Entering a thematic layer from close-up opens 2D Equal Earth map and enforces regional zoom floor.
+	main.set_thematic_projection("flat")
+	main.set_overlay(Globe.SOCIETY + 1)  # Peoples
+	await _wait_for(func(): return flat._lookup_cells != null and main._society_task < 0, 15.0)
+	for _i in 3:
+		await tree.process_frame
+	_check(main.flat_map_active() and not main.world_root.visible and not main.ui.continent_map.visible,
+		"entering a thematic layer activates 2D flat map and suspends 3D globe + redundant continent inset")
+	_check(main.view_dist() >= rig.thematic_min_dist * 0.98 and flat.zoom_scale <= flat.max_scale() * 1.001,
+		"2D thematic map enforces regional zoom floor (dist=%.3f >= %.3f)" % [main.view_dist(), rig.thematic_min_dist])
+	var focal_err_2d: float = main.view_target_dir().angle_to(lead_dir)
+	_check(focal_err_2d < 0.03, "entering 2D thematic map preserves focal location (err=%.4f rad)" % focal_err_2d)
+
+	# Attempting to scroll past the thematic floor in 2D stays clamped.
+	var blocked_2d: bool = not flat.zoom(5.0, main.get_viewport().get_visible_rect().size * 0.5)
+	_check(blocked_2d and flat._scale_goal <= flat.max_scale() * 1.001,
+		"2D thematic zoom stops cleanly at the regional floor")
+
+	# 3. Seamless 2D <-> 3D globe switching preserves focal location & scale, and enforces 3D thematic floor.
+	main.toggle_map_projection()
+	for _i in 3:
+		await tree.process_frame
+	_check(not main.flat_map_active() and main.world_root.visible and main.is_thematic(),
+		"C switches smoothly from 2D flat map to 3D thematic globe")
+	_check(rig.target.angle_to(lead_dir) < 0.03 and rig.dist >= rig.thematic_min_dist * 0.98,
+		"3D thematic globe preserves focal location and enforces regional zoom floor")
+	_check(not main.society_view.places.visible and not main.society_view.scenery.visible,
+		"3D thematic globe suppresses close-up 3D landscape props")
+	rig.zoom(12.0, lead_dir)
+	for _i in 6:
+		await tree.process_frame
+	_check(rig._target_dist >= rig.thematic_min_dist * 0.99 and is_equal_approx(rig._lens_goal, 1.0)
+		and rig.tilt >= CameraRig.THEMATIC_MIN_TILT - 0.02,
+		"3D thematic globe blocks zooming past floor, disables lens zoom, and holds cartographic tilt")
+
+	# 4. Switch back to 2D flat map: picking alignment, tooltips, seams, poles, Atlas scrub, and resize.
+	main.toggle_map_projection()
+	for _i in 3:
+		await tree.process_frame
+	_check(main.flat_map_active() and main.view_target_dir().angle_to(lead_dir) < 0.03,
+		"switching back to 2D flat map preserves focal location")
+
+	# Picking alignment & tooltip on the framed settlement in 2D flat map.
+	flat.frame(lead_dir, rig.thematic_min_dist)
+	await tree.process_frame
+	await tree.process_frame
+	var sp: Vector2 = flat.project(lead_dir)
+	var picked: Vector3 = main.pick(sp)
+	_check(picked != Vector3.ZERO and picked.angle_to(lead_dir) < 1e-3,
+		"2D flat map screen->sphere picking aligns with projected settlement (err=%.5f rad)" % picked.angle_to(lead_dir))
+	var tip: Dictionary = main.society_view.hover_info(sp)
+	_check(int(tip.get("group", -1)) == int(lead["id"]),
+		"2D flat map hover tooltip resolves the projected settlement")
+	main._select_at(sp)
+	await tree.process_frame
+	await tree.process_frame
+	_check(shell.showing() == "place" and shell.place_shown() == int(lead["id"]),
+		"clicking a settlement on the 2D flat map opens its Place page")
+
+	# Historical Atlas + timeline scrub directly on the 2D flat map.
+	main.toggle_atlas()
+	await tree.process_frame
+	await tree.process_frame
+	var era_before: float = float(main.state.get("era_years", 0.0))
+	_check(shell.showing() == "atlas" and main.society_view.atlas_overlay.is_active(),
+		"Historical Atlas opens and activates overlay over the 2D flat map")
+	if shell._page != null and shell._page.has_method("_set_scrub_year"):
+		shell._page._set_scrub_year(1)
+		await tree.process_frame
+		await tree.process_frame
+	_check(is_equal_approx(float(main.state.get("era_years", 0.0)), era_before),
+		"scrubbing Historical Atlas over 2D flat map leaves simulation time untouched")
+	main.toggle_atlas()
+	await tree.process_frame
+	await tree.process_frame
+
+	# Antimeridian seam wrap & polar clamping in 2D flat map.
+	var seam_dir := MapProjection.lat_lon_to_dir(deg_to_rad(15.0), deg_to_rad(178.0))
+	flat.frame(seam_dir, 0.35)
+	await tree.process_frame
+	flat.drag(Vector2(-120.0, 0.0))
+	_check(is_finite(flat.center_lon) and flat.center_lon < 0.0 and flat.center_lon > -PI,
+		"2D flat map pans seamlessly across the +-180 deg antimeridian seam (lon=%.1f deg)" % rad_to_deg(flat.center_lon))
+	var pole_dir := MapProjection.lat_lon_to_dir(deg_to_rad(88.0), 0.0)
+	flat.frame(pole_dir, 0.20)
+	flat.drag(Vector2(0.0, 400.0))
+	_check(is_finite(flat.view_y) and flat.view_y <= MapProjection.Y_MAX + 1e-6,
+		"2D flat map clamps cleanly at the north pole")
+	_check(main.pick(Vector2(flat.map_origin_px.x, 2.0)) == Vector3.ZERO,
+		"picking outside the Equal Earth polar boundary returns ZERO")
+
+	# Settable thematic zoom limit updates both 3D rig and 2D ceiling in lockstep.
+	rig.set_thematic_min_dist(0.08)
+	var s_close := flat.max_scale()
+	rig.set_thematic_min_dist(0.19)
+	var s_broad := flat.max_scale()
+	_check(s_close > s_broad and flat.zoom_scale <= s_broad + 1e-4,
+		"settable thematic zoom limit updates 2D ceiling cleanly (%.1f -> %.1f)" % [s_close, s_broad])
+	rig.set_thematic_min_dist(CameraRig.THEMATIC_MIN_DIST)
+
+	# Viewport resize preserves focal coordinates & picking.
+	flat.frame(lead_dir, 0.20)
+	await tree.process_frame
+	root_win.size = Vector2i(1600, 900)
+	await tree.process_frame
+	await tree.process_frame
+	var sp_resized := flat.project(lead_dir)
+	_check(main.pick(sp_resized).angle_to(lead_dir) < 1e-3,
+		"2D flat map picking stays aligned after viewport resize")
+	root_win.size = Vector2i(1280, 720)
+	await tree.process_frame
+	await tree.process_frame
+
+	# 5. Layer comparison and returning to True colour restores full zoom range (including via Place button).
+	main.set_overlay(Globe.OVERLAYS.find("Temperature"))
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.globe.overlay == 1 and main.flat_map_active(), "climate thematic layers render in 2D flat map")
+	shell.go_scale(2)  # Place button explicitly exits thematic mode to True colour
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.globe.overlay == 0 and not main.flat_map_active() and main.world_root.visible
+		and main.society_view.places.visible,
+		"descending to Place exits thematic mode cleanly to True colour")
+	rig.frame(lead_dir, 0.0005, 0.0)
+	await tree.process_frame
+	await tree.process_frame
+	_check(rig.dist < 0.002, "full orbit-to-street close zoom is restored in True colour")
+
+	# 6. Save while in 2D thematic mode & reopen keeps world valid and preserves projection setting.
+	main.set_overlay(Globe.SOCIETY + 1)
+	await tree.process_frame
+	await tree.process_frame
+	var carto_slot := "carto_reopen_check"
+	main.save_to_slot(carto_slot)
+	var saves_before := int(main.state.get("saves_done", 0))
+	await _wait_for(func(): return int(main.state.get("saves_done", 0)) > saves_before, 15.0)
+	main.load_slot(Game.slot_id(carto_slot), true)
+	await _wait_for(func(): return main.planet_shown(), 20.0)
+	_check(main.globe.overlay == 0 and not main.flat_map_active() and main.thematic_projection() == "flat",
+		"reopening a save written in 2D thematic mode restores True colour and retains projection setting")
+	DirAccess.remove_absolute(Game.slot_absolute_path(Game.slot_id(carto_slot)))
+
+	root_win.size = old_win_size
+	Game.set_setting("thematic_projection", saved_proj)
+	Game.set_setting("thematic_min_dist", saved_limit)
+	Game.set_setting("management", saved_mgmt)
+	main.set_overlay(0)
+	shell.close()
+
+
 # The playtester's instruments (scripts/playtest), in the Chronicles world the branch check leaves.
 func _check_playtest_tools() -> void:
 	var kept: Dictionary = Game.settings.duplicate(true)
@@ -2565,6 +3111,12 @@ func _check_landscape_view() -> void:
 			"the badge anchors above the actual village site")
 		_check(button.focus_mode == Control.FOCUS_ALL and "A dry growing season" in button.accessibility_description
 			and warn["info"]["icon"] != hungry["info"]["icon"], "the keyboard text and distinct badge icons explain each cause")
+		var warn_style := button.get_theme_stylebox("normal") as StyleBoxFlat
+		var crisis_btn: Button = hungry["button"]
+		var crisis_style := crisis_btn.get_theme_stylebox("normal") as StyleBoxFlat
+		_check(button.custom_minimum_size.x <= 24.0 and warn_style != null and crisis_style != null
+			and warn_style.corner_radius_top_left != crisis_style.corner_radius_top_left,
+			"trouble pips stay compact and distinguish warning from crisis by shape as well as colour")
 	var rv: RegionView = main.region_view
 	var target: Vector3 = main.rig.target
 	var selected: int = main.selected_cell

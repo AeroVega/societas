@@ -1,5 +1,7 @@
 # When the rain stops
 
+> **Not an active plan.** It was written for the earlier game. The direction since January 1, 2027 is in [the vision](../vision.md) and the next work in [Simulation First](simulation-first.md). Kept as evidence.
+
 Proposed future sprint. The [December 27 playtest plan](december-27-playtest-plan.md) remains the current priority. Follow the [shared sprint direction](README.md#shared-direction-for-future-sprints).
 
 The [original fun audit and expanded playtest direction](../reviews/fun-audit-2026-12-28.md) preserve the evidence behind this work and the goal of a continuous early Chronicles slice.

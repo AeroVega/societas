@@ -527,6 +527,7 @@ RecordEntry &Society::add(RecordEntry e) {
         // The arrival stays; then the oldest finished entry goes.
         for (size_t i = 1; i < record.size(); ++i)
             if (!record[i].open && std::find(kept.begin(), kept.end(), record[i].id) == kept.end()) {
+                archive.push(record[i], &record);
                 record.erase(record.begin() + static_cast<long>(i));
                 break;
             }
@@ -543,6 +544,7 @@ RecordEntry &Society::add(RecordEntry e) {
                 return std::none_of(weather_traces.begin(), weather_traces.end(),
                                     [&](const WeatherTrace &trace) { return trace.record == r.id; });
             });
+            archive.push(*discard, &record);
             record.erase(discard);
         }
     }
@@ -837,6 +839,7 @@ void Society::save_appendix(ByteWriter &w) const {
     // Version 70: Phase 8. Each village's workshops, engines and ships, and the lines between villages.
     industry.save(w);
     for (const Group &g : groups) g.works.save(w);
+    archive.save(w);  // version 72: what the record has let go
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1493,6 +1496,11 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
             error = "corrupt industry";
             return false;
         }
+    }
+    archive.clear();  // (a world from before version 72 kept nothing the record let go)
+    if (version >= 72 && !archive.load(r, next_record)) {
+        error = "corrupt record archive";
+        return false;
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
@@ -2900,9 +2908,11 @@ double store_cap(const Group &g) {
 // What a group's people can raise in a normal year: their labour or their
 // land, whichever is less (sprint 11: less the hands given to their specialty).
 double plot_food(SocietyWorld &world, const Group &g) {
+    // (In an experimental world the gardeners' hands are divided, not the ground: sim/dawn.h.)
     double land = plot_land(world, g, g.cell);
     for (int cell : g.extent) land += plot_land(world, g, cell);
     const double hands = people::kFarmLabour * culture_labour(g) * farm_saving(g) * g.population * hands_free(g);
+    if (g.life.on) return g.plots.efficiency() * std::min(land, g.plots.share * hands);
     return g.plots.share * g.plots.efficiency() * std::min(land, hands);
 }
 
@@ -2911,6 +2921,8 @@ double food_labour(const Group &g) {
 }
 
 double normal_food(SocietyWorld &world, const Group &g) {
+    if (g.plots.share > 0 && g.life.on)
+        return plot_food(world, g) + std::min(dawn_wild(world, g), (1 - g.plots.share) * way_labour(g.plots.alternative) * g.population * hands_free(g));
     if (g.plots.share > 0) {
         double land = plot_land(world, g, g.cell);
         for (int cell : g.extent) land += plot_land(world, g, cell);
@@ -2996,7 +3008,8 @@ void update_outlook_with(const Society &s, SocietyWorld &world, const std::vecto
     const double start = s.season_start_years;
     const double L = s.season_years;
     const double n = std::max(g.population, 1.0);
-    const LandYield y = worked_land(world.land(g.cell), g);
+    LandYield y = worked_land(world.land(g.cell), g);
+    if (g.life.on) dawn::narrow(y, g, g.life.season);
     const double herd = living::herd_factor(world, g, g.cell);  // Living Resources
     if (g.way == Way::Farming) {
         // The growing seasons still ahead before the harvest, this one included;
@@ -3350,6 +3363,7 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.civics.struck = from.civics.struck;
     g.ill_ago = from.ill_ago; // and how long since each sickness went round
     g.adapt = from.adapt;     // and their kinds as bred for their land
+    dawn_arrived(x, g, &from);
     build_above_flood(x, g);  // sprint 8: where their people remember a flood, above the flood line from the start
     if (s.flame.active() && s.flame.index(from.id) >= 0)
         s.flame.include(g, from.id, s.flame.elapsed + 1);
@@ -3390,6 +3404,7 @@ void firsts_for(Ctx &x, const Group &g) {
 }
 
 void lose_people(Society &s, Group &g, double dead, double left) {
+    if (g.life.on) s.dawn.counts.dead += dead;
     if (g.problem < 0) return;
     for (Problem &p : s.problems)
         if (p.id == g.problem) {
@@ -4475,6 +4490,7 @@ void step_season(Ctx &x) {
     }
     x.near_rock = &near_rock;
     x.near_rock_idx = &near_rock_idx;
+    dawn_season(x, sy);
     for (size_t i = 0; i < count; ++i) {
         Group &g = s.groups[i];
         if (g.merged) {
@@ -4525,9 +4541,13 @@ void step_season(Ctx &x) {
             const SeasonWeather natural{w.rain_natural, w.rain_natural, w.river_natural, w.river_natural,
                                         w.warm_natural_c, w.warm_natural_c};
             const double herd = living::herd_factor(world, g, g.cell);  // Living Resources: what its herds make of the grass
-            gained = survival_gather(g, y, w, sy, &parts, herd);
+            LandYield reached;
+            if (g.life.on) dawn::narrow(reached = y, g, g.life.season);  // the ground they work, as it stands
+            const LandYield &ground = g.life.on ? reached : y;
+            gained = survival_gather(g, ground, w, sy, &parts, herd);
+            dawn_gathered(x, g, ground, w, sy, herd, gained);
             gained = storm_catch(s, g, parts, gained);  // boats and nets a great storm broke
-            gained_natural = survival_gather(g, y, natural, sy, nullptr, herd);
+            gained_natural = survival_gather(g, ground, natural, sy, nullptr, herd);
             const double nets = 1 + 0.15 * parts[economy::kFish] * mineral_share(g, economy::kLead);
             gained *= nets;
             gained_natural *= nets;
@@ -4643,25 +4663,28 @@ void step_season(Ctx &x) {
         double dead = 0.0;
         if (g.hunger > people::kRationMargin) {
             dead = g.population * people::kHungerDeath * (g.hunger - people::kRationMargin) / (1.0 - people::kRationMargin);
-            dead = std::min(dead, std::max(0.0, g.population - people::kMinGroup));
+            dead = std::min(dead, std::max(0.0, g.population - (s.dawn.rules.branch ? 0.0 : people::kMinGroup)));
             g.population -= dead;
             s.year_deaths += dead;
+            if (g.life.on) s.dawn.counts.died += dead;
             lose_people(s, g, dead, 0.0);
         } else if (g.hunger < 0.02) {
             const double ratio = g.plots.share > 0 ? (g.plots.last_food + g.econ.transit) / n :
                                  g.way == Way::Farming ? (g.last_harvest > 0.0 ? (g.last_harvest + g.econ.transit) / n : (cap + g.econ.transit) / n)
                                                        : (cap * f.total + g.econ.transit) / n;
-            const double r = g.plots.share > 0 ? g.plots.mix(way_growth(g.plots.alternative), people::kGrowthFarming)
-                                               : way_growth(g.way);
+            double r = g.plots.share > 0 ? g.plots.mix(way_growth(g.plots.alternative), people::kGrowthFarming)
+                                         : way_growth(g.way);
             // They keep a margin (the preventive check): growth slows as what
             // their land could feed per person falls toward it, and stops there.
             // Sprint 11: food that comes by trade counts as land they have, and
             // short of timber they build, and grow, more slowly.
             const double room = (realized_land(s, world, g) + g.econ.food_in + g.econ.transit) / n;
+            if (g.life.on) r += dawn_growth(g, room);
             const double born = g.population * r * 0.25 * timber_growth_factor(g) * thirst_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
                                 std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
             g.population += born;
             s.year_births += born;
+            if (g.life.on) s.dawn.counts.born += born;
         }
         if (g.hunger > society::kCrisisHunger) {
             g.econ.hungry_year = true;
@@ -4682,7 +4705,10 @@ void step_season(Ctx &x) {
 
     const CrossingServices movement_services = services_of(s, world);
     world.set_crossing_services(&movement_services);
-    if (harvest) {
+    dawn_parting(x, harvest);
+    if (harvest && s.dawn.rules.branch) {
+        send_voyagers(x);
+    } else if (harvest) {
         // Crowded groups send some of their people to free land near by.
         // Planetwide: no cap on the groups; the land they can reach and feed on decides.
         // (Simulation Pace, path 3: an aggregate's villages too, by the same rule.)
@@ -4715,8 +4741,8 @@ void step_season(Ctx &x) {
         if (world.research_rules().fission) part_bands(x);  // research only: bands and camps, not villages
     }
     survival_moves(x);
-    // The hungry leave for better land, if they can find it.
-    {
+    // The hungry leave for better land, if they can find it. (dawn_parting has weighed it, where that is on.)
+    if (!s.dawn.rules.branch) {
         const size_t n_groups = s.groups.size();
         TakenLand taken = taken_land(s);  // after the bands' moves; kept as groups are founded
         for (size_t i = 0; i < n_groups; ++i) {

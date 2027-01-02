@@ -65,6 +65,10 @@ double drawn_lake_level(const HexGrid &grid, const std::vector<float> &elevation
 // The water at a direction, given its cells (shore_cells) and the planet's detail noise. Cheap where there is no lake.
 LakeShore lake_shore(const LakeWater &water, const GradientNoise &noise, const Vec3 &dir, const CellBlend &at);
 
+// How high the land stands `off_km` from a lake at `level_m` that would itself lie lower, at `ground`: at the
+// water's height by its shore, and down to its own by degrees.
+double lake_rim_m(double level_m, double off_km, double ground);
+
 // The ground shaped to the water: a bed under it, a low shore beside it, and
 // the land's own height `ground` beyond. `smooth` is the ground without its
 // detail, which a salt pan is as flat as. A river `bank_km` away (below 0 in its

@@ -88,7 +88,7 @@ enum class CommandType : int32_t {
     BeginAges = 56,     // the planet's settings lock, and its history from here is planned
     AdvanceAge = 57,    // from the chapter `act` (the one now standing) to the next; `flag`: on to the first tool users
     RestoreAge = 58,    // this chapter's land as it was before the player changed it
-    // Clear Instruments: a playtester's hold on Part 2's clock (Simulation::Playtest); never a player's.
+    // Clear Instruments: a playtester's hold on Part 2's clock (Simulation::Playtest); never a player's, but for Observe.
     Playtest = 59,      // the PlaytestAid `act`, on or off by `flag` (RunToYear: the era year in `brush.strength`)
     // Let Time Run (society.h, RunUntil).
     RunUntil = 60,      // `act` a RunUntil: time runs until a result, a decision or the season's end, or (0) under ordinary rules again
@@ -102,8 +102,10 @@ enum class PlaytestAid : int32_t {
     NoStops = 1,    // news is still told, but never stops or slows time
     RunToYear = 2,  // run at the fastest speed allowed, and stop on this year exactly
     Beast = 3,      // a legendary beast of kind `speed_index` lives near `brush.center`, whatever the odds (sim/legends.h)
+    Observe = 4,    // the world is watched, not managed (Society::observing): the game sends it from a setting
+    Experiment = 5,  // a watched world's environmental tools are open and free (Society::experimenting)
 };
-constexpr int32_t kLastPlaytestAid = 3;
+constexpr int32_t kLastPlaytestAid = 5;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3, Range = 4, Rift = 5 };
 constexpr int32_t kLastPlateEdit = 5;

@@ -78,7 +78,7 @@ void wake(Society &s, const SocietyWorld &world, const Vec3 &where, double now) 
 
 bool update(Society &s, const SocietyWorld &world, double now) {
     Aggregates &a = s.aggregates;
-    if (!a.view_set || !world.ready()) {
+    if (!a.view_set || !world.ready() || s.dawn.on()) {
         a.events.clear();
         if (!a.any) return false;
         std::fill(a.merged.begin(), a.merged.end(), 0);

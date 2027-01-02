@@ -1,3 +1,11 @@
+## What Societas is
+
+- `docs/vision.md` decides the product's direction (Connie, January 1, 2027): an explorable alternate-history simulator. Shape a planet, let its peoples evolve, then go and see what emerged and why. Where another document disagrees with it, that document is history.
+- Retired as product requirements: Mana, Acumen, goals, promises, challenges, quests, reward loops and society-management powers. Build nothing new on them. They still run behind **Options > Management layer (retired)**; `docs/sprints/simulation-first.md` says what goes when, and what to keep from each.
+- What a person may change after the age of life is not decided. Watching is the default. Do not delete useful environmental controls, and do not add new ones to Chronicles.
+- Where the camera stands must never change what happens in the world.
+- Branch from `main` and open pull requests against it for simulation-first development. Preserve `archive/game-era` as the historical game snapshot; do not develop on it.
+
 ## Work with the user
 
 - Treat the user's stated goal as direction. Make reasonable assumptions and continue with authorized, reversible work instead of waiting for routine confirmation.
@@ -24,7 +32,7 @@
 
 ## Project roadmap
 
-- Use `ROADMAP.md` for the project's long-term vision, ambitious ideas, and milestones, ordered by a loose sense of priority without deadlines or step-by-step implementation plans.
+- Use `ROADMAP.md` for long-term ideas and milestones that serve `docs/vision.md`, ordered by a loose sense of priority without deadlines or step-by-step implementation plans.
 - Keep achieved goals and milestones out of `ROADMAP.md`; remove them when complete. Retain ongoing practices and directions there.
 
 ## Fast feedback

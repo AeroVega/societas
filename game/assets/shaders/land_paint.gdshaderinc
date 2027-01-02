@@ -4,8 +4,7 @@
 // falling scales only breaks up where one meets the next.
 //
 // Distances are metres on the ground (`gm`, wrapped at 4096 m, so every period here divides it).
-// Heights are metres as drawn: the relief stands many times taller than life, and a bed of rock has
-// to look right on the cliff the player sees.
+// Heights are metres as drawn, which close in is their true size (RegionView.EXAGGERATION).
 
 struct LandPaint {
 	vec3 colour;
@@ -82,9 +81,10 @@ vec4 near_bush(vec2 q) {
 
 // `growth` 0..1 what the simulation lets grow, `trees` the stand's density, `farm` what is worked,
 // `far_trees` how far past the standing trees' reach this is.
+// `gully`: -1 in a gully of a mountain's side to 1 on the crest between two; 0 where there is no mountain.
 // `lp` is the same place on the tile's face, km, unwrapped.
 LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, float height_m, float above_sea, float rise, float km,
-		float rain, float warm, float growth, float trees, float far_trees, float farm, float ice, float wet_bank, GroundMix kinds) {
+		float rain, float warm, float growth, float trees, float far_trees, float farm, float ice, float wet_bank, float gully, GroundMix kinds) {
 	LandPaint o;
 	float px = max(length(dx), length(dy));
 	float lod_base = log2(max(px, 1e-4) * 256.0);
@@ -109,6 +109,10 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	vec3 d128 = mix(n128, far_dapple.brg, carry);
 	vec3 d32 = mix(n32, far_dapple.gbr, carry);
 	float grade = length(cross(base_n, up));
+	// The high country at its true height: a side of 25 to 30% already sheds its soil and its snow there. Lower down
+	// only banks and sea cliffs stand as steep, and they keep their own measure.
+	float high = smoothstep(600.0, 1500.0, above_sea);
+	float stands = grade * mix(1.0, 1.45, high);
 	vec3 downhill = base_n - up * dot(base_n, up);
 	downhill /= max(length(downhill), 1e-4);
 
@@ -317,10 +321,10 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	float tread = 0.24 + 0.34 * fract(sin(bed * 37.7) * 951.13);
 	float riser = smoothstep(tread - 0.07 - aa, tread + 0.05 + aa, at) * (1.0 - smoothstep(0.93 - aa, 1.0, at));
 	riser = mix(riser, 0.62, smoothstep(0.35, 0.9, aa));
-	float crag = grade + 0.34 * (n2k.g - 0.5) + 0.26 * (n512.g - 0.5) + 0.12 * (n128.g - 0.5) + 0.05 * (n32.g - 0.5);
+	float crag = stands + 0.34 * (n2k.g - 0.5) + 0.26 * (n512.g - 0.5) + 0.12 * (n128.g - 0.5) + 0.05 * (n32.g - 0.5);
 	// Here and there the hills wear through to their rock.
 	float worn = smoothstep(0.40, 0.54, 0.7 * n2k.b + 0.3 * n512.r) * smoothstep(0.06, 0.16, grade);
-	crag = mix(crag, 1.35 * grade + 0.30 * (n512.g - 0.5) + 0.05 * (n128.g - 0.5) + 0.10, worn);
+	crag = mix(crag, 1.35 * stands + 0.30 * (n512.g - 0.5) + 0.05 * (n128.g - 0.5) + 0.10, worn);
 	float steep = smoothstep(0.42, 0.53, crag);
 	float ledge_grass = growth * (1.0 - riser) * smoothstep(0.30, 0.62, n128.r + 0.2);
 	float rock = steep * (1.0 - 0.85 * ledge_grass * (1.0 - 0.8 * worn) * (1.0 - smoothstep(0.50, 0.75, crag)));
@@ -354,7 +358,9 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 		stone *= 0.50 + 0.62 * n32.g + 0.38 * n128.g;       // cracks
 		// Gullies: water has cut the face into buttresses, dark between them.
 		float cut = 1.0 - smoothstep(0.0, 0.11, abs(n128.r * 0.62 + n512.b * 0.38 - 0.5));
-		stone *= 1.0 - 0.52 * cut;
+		stone *= 1.0 - 0.52 * cut * (1.0 - 0.85 * high);
+		// (on a mountain by the streams that shaped it: dark wet clefts, and crests the weather has bared)
+		stone *= mix(1.0, 0.66 * (1.0 + 0.42 * gully) * (0.80 + 0.40 * n512.r), high);
 		// Bleached by the weather; but from afar a worn hill is half turf, and pale stone alone would burn
 		// white under a low sun among dark woods.
 		float afar = smoothstep(4.0, 26.0, km);
@@ -363,7 +369,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 		float bright = dot(stone, vec3(0.3, 0.59, 0.11));
 		stone *= mix(1.0, 0.150 / max(bright, 0.150) + 0.20 * max(bright - 0.150, 0.0) / max(bright, 0.150), afar * (1.0 - alpine));
 		stone *= mix(1.12, 0.62, smoothstep(0.80, 1.0, at) * riser);   // the overhang's own shade
-		vec3 scree = mix(stone, soil, 0.45) * (0.72 + 0.55 * n8.b);
+		vec3 scree = mix(stone, soil, 0.45 * (1.0 - 0.8 * alpine)) * (0.72 + 0.55 * n8.b);
 		col = mix(col, scree, apron * 0.8);
 		col = mix(col, stone, rock);
 	}
@@ -414,12 +420,13 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	}
 
 	// Snow lies on what is flat and blows off what is not.
-	// Summits standing well above the country round them (`rise`, metres) are capped in warm lands too.
-	float line = 260.0 + 26.0 * clamp(warm, -10.0, 26.0);
-	float capped = smoothstep(line, line + 420.0, rise + 260.0 * (n512.r - 0.5) + 200.0 * (n2k.b - 0.5)) * alpine;
+	// Summits standing well above the country round them (`rise`, metres) are capped where it is cold enough so high up:
+	// by the rule paint_far_land has for them, or their snow would go as the view draws back.
+	float cap_t = warm - 6.5e-3 * (rise + 420.0 * (n512.r - 0.5) + 260.0 * (n2k.b - 0.5));
+	float capped = smoothstep(-1.0, -9.0, cap_t) * smoothstep(-0.5, 0.7, rise / 1500.0) * alpine;
 	// A dry cold wind leaves little of it: it lies in the lee, in streaks, and the ground shows between.
-	float swept = max(0.62 * tundra, (1.0 - polar) * (1.0 - smoothstep(240.0, 420.0, rain))) * smoothstep(0.38, 0.54, 0.30 * n2k.g + 0.32 * n512.b + 0.22 * combed.r + 0.16 * n32.g);
-	float snow = smoothstep(0.10, 0.55, max(ice, capped) * (1.0 - swept) + 0.22 * (n128.r - 0.5) - mix(0.62, 0.50, alpine) * (1.0 - 0.62 * smoothstep(line + 150.0, line + 650.0, rise)) * smoothstep(0.38, 0.80, crag + 0.5 * (n128.g - 0.5)) * (0.45 + 0.55 * riser) + 0.10 * (n32.r - 0.5));
+	float swept = max(0.62 * tundra, mix(1.0 - polar, 0.55, high) * (1.0 - smoothstep(240.0, 420.0, rain))) * smoothstep(0.38, 0.54, 0.30 * n2k.g + 0.32 * n512.b + 0.22 * combed.r + 0.16 * n32.g);
+	float snow = smoothstep(0.10, 0.55, max(ice, capped) * (1.0 - swept) + 0.22 * (n128.r - 0.5) - mix(0.62, 0.98, high) * smoothstep(0.38, 0.80, crag + 0.5 * (n128.g - 0.5)) * (0.45 + 0.55 * riser) + 0.10 * (n32.r - 0.5) - 0.30 * gully);
 	float glassy = 0.0;
 	if (snow > 0.001) {
 		// Held back, or a low sun would burn it white: what shows is the light on it, gold on blue.
@@ -432,7 +439,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 			float lines = (29.0 * gm.x - 13.0 * gm.y) / 4096.0 * 2.0 + 2.6 * textureLod(terrain_noise_tex, gm / 4096.0, 5.0).r + 0.10 * n128.g + 0.03 * n32.r;
 			float arc = abs(fract(lines) - 0.5);   // long, side by side, no two alike
 			float gape = fract(sin(floor(lines) * 12.9898) * 43758.5453);
-			float torn = polar * smoothstep(0.05, 0.12, grade + 0.10 * (n2k.g - 0.5)) * smoothstep(0.46, 0.58, 0.6 * n512.g + 0.4 * n128.b) * smoothstep(0.35, 0.75, gape);
+			float torn = polar * smoothstep(0.05, 0.12, grade + 0.10 * (n2k.g - 0.5)) * smoothstep(0.46, 0.58, 0.6 * n512.g + 0.4 * n128.b) * smoothstep(0.35, 0.75, gape) * (1.0 - smoothstep(0.10, 0.20, grade));
 			float gash = torn * (1.0 - smoothstep(0.05 * torn, 0.05 * torn + 0.012 + 0.015 * px, arc + 0.03 * n8.r)) * (1.0 - smoothstep(3.0, 9.0, px));
 			drift = mix(drift, vec3(0.012, 0.130, 0.330), 0.9 * gash);
 		}

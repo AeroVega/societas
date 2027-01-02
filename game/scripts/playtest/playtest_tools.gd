@@ -8,6 +8,8 @@ extends Node
 const UNCAPPED := 0      # PlaytestAid
 const NO_STOPS := 1
 const RUN_TO := 2
+const OBSERVE := 4       # no aid to a playtest: how the world is looked at (main.gd, observing)
+const EXPERIMENT := 5    # nor this: a watcher's experimental tools (main.gd, set_experimenting)
 # StopCause, in words.
 const STOPS := ["", "", "news", "Carry the flame waits for a choice", "the single step asked for was taken", "the generation has passed",
 	"the year asked for was reached", "what the player did was judged"]
@@ -16,6 +18,7 @@ var main: Node
 var trace := EventTrace.new()
 var layers := LayerSwitches.new()
 var panel: PlaytestPanel
+var dawn: DawnView   # only shows itself in an experimental world
 var _stops_seen := -1
 var _paused_seen := true
 var _speed_seen := -1
@@ -33,6 +36,9 @@ func setup(main_node: Node, ui_layer: CanvasLayer) -> void:
 	panel.name = "PlaytestPanel"
 	ui_layer.add_child(panel)
 	panel.setup(main, self)
+	dawn = DawnView.new()
+	ui_layer.add_child(dawn)
+	dawn.setup(main)
 	main.snapshot_applied.connect(_on_snapshot)
 
 
@@ -54,6 +60,10 @@ func sync_core() -> void:
 	var no_stops: bool = Game.dev("dev_no_stops")
 	if bool(held["no_stops"]) != no_stops:
 		main.sim.set_playtest(NO_STOPS, no_stops, 0.0)
+	if bool(held["observing"]) != main.observing():
+		main.sim.set_playtest(OBSERVE, main.observing(), 0.0)
+	if bool(held["experimenting"]) != main.experimenting:
+		main.sim.set_playtest(EXPERIMENT, main.experimenting, 0.0)
 	if not Game.settings.developer_mode and float(held["run_to_years"]) >= 0.0:
 		main.sim.set_playtest(RUN_TO, false, 0.0)
 

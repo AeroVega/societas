@@ -19,6 +19,7 @@
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include "societas/sim/digest.h"
 #include "societas/sim/street_life.h"
 #include "societas/sim/carved.h"
 #include "societas/sim/globe_mesh.h"
@@ -392,6 +393,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("build_river_geometry", "serial", "planet_km", "cam_target", "window_km"),
                          &SimCore::build_river_geometry);
     ClassDB::bind_method(D_METHOD("survey_rivers"), &SimCore::survey_rivers);
+    ClassDB::bind_method(D_METHOD("survey_ground"), &SimCore::survey_ground);
+    ClassDB::bind_method(D_METHOD("find_shore", "from", "sea"), &SimCore::find_shore);
+    ClassDB::bind_static_method("SimCore", D_METHOD("close_relief"), &SimCore::close_relief);
     ClassDB::bind_method(D_METHOD("waterfalls_near", "dir", "within_km"), &SimCore::waterfalls_near);
     ClassDB::bind_method(D_METHOD("dry_bed", "districts", "flow_km3"), &SimCore::dry_bed);
     ClassDB::bind_method(D_METHOD("prepare_river_gpu_window", "cam_target", "planet_km", "window_km"),
@@ -664,14 +668,19 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_rivers"), &SimCore::get_rivers);
     ClassDB::bind_method(D_METHOD("get_weather_traces"), &SimCore::get_weather_traces);
     ClassDB::bind_method(D_METHOD("get_record"), &SimCore::get_record);
+    ClassDB::bind_method(D_METHOD("get_chronicle", "query"), &SimCore::get_chronicle);
+    ClassDB::bind_method(D_METHOD("get_record_story", "id"), &SimCore::get_record_story);
     ClassDB::bind_method(D_METHOD("get_news_feed"), &SimCore::get_news_feed);
     ClassDB::bind_method(D_METHOD("get_scores"), &SimCore::get_scores);
+    ClassDB::bind_method(D_METHOD("get_dawn_view", "near", "since", "most"), &SimCore::get_dawn_view, DEFVAL(-1.0), DEFVAL(8));
     ClassDB::bind_method(D_METHOD("get_trade_routes", "min_carried", "with_closed"), &SimCore::get_trade_routes, DEFVAL(0.0), DEFVAL(true));
     ClassDB::bind_method(D_METHOD("get_trade_manifest", "id"), &SimCore::get_trade_manifest);
     ClassDB::bind_method(D_METHOD("get_reserve_charter", "id"), &SimCore::get_reserve_charter);
     ClassDB::bind_method(D_METHOD("get_acumen_project", "group", "kind"), &SimCore::get_acumen_project);
     ClassDB::bind_method(D_METHOD("get_census"), &SimCore::get_census);
     ClassDB::bind_method(D_METHOD("get_atlas"), &SimCore::get_atlas);
+    ClassDB::bind_method(D_METHOD("get_historical_atlas_index"), &SimCore::get_historical_atlas_index);
+    ClassDB::bind_method(D_METHOD("get_historical_atlas_subject", "kind", "id"), &SimCore::get_historical_atlas_subject);
     ClassDB::bind_method(D_METHOD("get_economy", "group"), &SimCore::get_economy);
     ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
     ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
@@ -2155,40 +2164,99 @@ Array SimCore::get_weather_traces() const {
     return out;
 }
 
+// One entry of the record or its archive, for the interface.
+Dictionary SimCore::record_entry(const core::RecordEntry &e) const {
+    Dictionary r;
+    r["id"] = e.id;
+    r["years"] = e.years;
+    r["updated_years"] = e.updated_years;
+    r["kind"] = static_cast<int>(e.kind);
+    r["title"] = String::utf8(e.title.c_str());
+    r["text"] = String::utf8(e.text.c_str());
+    r["cause"] = String::utf8(e.cause.c_str());
+    r["effect"] = String::utf8(e.effect.c_str());
+    r["next"] = String::utf8(e.next.c_str());
+    r["has_place"] = e.has_place;
+    r["direction"] = to_godot(e.place);
+    r["has_before"] = e.has_before;
+    r["before_people"] = e.before_people;
+    r["before_food_year"] = e.before_food_year;
+    r["before_harvest"] = e.before_harvest;
+    r["has_after"] = e.has_after;
+    r["after_people"] = e.after_people;
+    r["after_food_year"] = e.after_food_year;
+    r["after_harvest"] = e.after_harvest;
+    r["problem"] = e.problem;
+    r["open"] = e.open;
+    r["people"] = e.people;
+    r["cause_record"] = e.cause_record;
+    // A bridge's entry: the river cell it spans, so the way there is to the bridge itself.
+    if (held_->grid)
+        for (const core::Bridge &b : held_->society.bridges)
+            if (b.record == e.id && b.cell >= 0 && b.cell < held_->grid->cell_count())
+                r["bridge"] = to_godot(held_->grid->center(b.cell));
+    return r;
+}
+
 Array SimCore::get_record() const {
     Array out;
-    for (const auto &e : held_->society.record) {
-        Dictionary r;
-        r["id"] = e.id;
-        r["years"] = e.years;
-        r["updated_years"] = e.updated_years;
-        r["kind"] = static_cast<int>(e.kind);
-        r["title"] = String::utf8(e.title.c_str());
-        r["text"] = String::utf8(e.text.c_str());
-        r["cause"] = String::utf8(e.cause.c_str());
-        r["effect"] = String::utf8(e.effect.c_str());
-        r["next"] = String::utf8(e.next.c_str());
-        r["has_place"] = e.has_place;
-        r["direction"] = to_godot(e.place);
-        r["has_before"] = e.has_before;
-        r["before_people"] = e.before_people;
-        r["before_food_year"] = e.before_food_year;
-        r["before_harvest"] = e.before_harvest;
-        r["has_after"] = e.has_after;
-        r["after_people"] = e.after_people;
-        r["after_food_year"] = e.after_food_year;
-        r["after_harvest"] = e.after_harvest;
-        r["problem"] = e.problem;
-        r["open"] = e.open;
-        r["people"] = e.people;
-        r["cause_record"] = e.cause_record;
-        // A bridge's entry: the river cell it spans, so the way there is to the bridge itself.
-        if (held_->grid)
-            for (const core::Bridge &b : held_->society.bridges)
-                if (b.record == e.id && b.cell >= 0 && b.cell < held_->grid->cell_count())
-                    r["bridge"] = to_godot(held_->grid->center(b.cell));
-        out.push_back(r);
+    for (const auto &e : held_->society.record) out.push_back(record_entry(e));
+    return out;
+}
+
+// The chronicle (sim/digest.h): the record and its archive gathered, ranked and paged.
+Dictionary SimCore::get_chronicle(const Dictionary &query) const {
+    Dictionary out;
+    if (!held_->grid) return out;
+    namespace digest = core::digest;
+    digest::Query q;
+    q.from_years = static_cast<double>(query.get("from_years", q.from_years));
+    q.to_years = static_cast<double>(query.get("to_years", q.to_years));
+    q.min_weight = static_cast<double>(query.get("min_weight", q.min_weight));
+    q.followed_only = static_cast<bool>(query.get("followed_only", false));
+    q.by_weight = static_cast<bool>(query.get("by_weight", false));
+    q.offset = static_cast<int>(query.get("offset", 0));
+    q.limit = static_cast<int>(query.get("limit", q.limit));
+    const digest::Chronicle c = digest::chronicle(held_->society, *held_->grid, q);
+    Array moments;
+    for (const digest::Moment &m : c.moments) {
+        Dictionary d = record_entry(*m.lead);
+        d["count"] = m.count;
+        d["first_years"] = m.first_years;
+        d["last_years"] = m.last_years;
+        d["weight"] = m.weight;
+        d["followed"] = m.followed;
+        moments.push_back(d);
     }
+    out["moments"] = moments;
+    out["total_moments"] = c.total_moments;
+    out["total_entries"] = c.total_entries;
+    out["held"] = c.held;
+    out["dropped"] = static_cast<int64_t>(c.dropped);
+    out["dropped_lasting"] = static_cast<int64_t>(c.dropped_lasting);
+    out["unrecorded"] = static_cast<int64_t>(c.unrecorded);
+    out["span_entries"] = c.span_entries;
+    out["earliest_years"] = c.earliest_years;
+    PackedInt32Array by_kind;
+    for (int n : c.by_kind) by_kind.push_back(n);
+    out["by_kind"] = by_kind;
+    return out;
+}
+
+// An entry wherever it is kept, what it grew from and what grew from it. Empty when it is gone.
+Dictionary SimCore::get_record_story(int id) const {
+    Dictionary out;
+    const core::RecordEntry *at = core::digest::find(held_->society, id);
+    if (!at) return out;
+    out["entry"] = record_entry(*at);
+    Array before, after;
+    bool cause_missing = false;
+    for (const core::RecordEntry *e : core::digest::grew_from(held_->society, id, 6, &cause_missing)) before.push_back(record_entry(*e));
+    for (const core::RecordEntry *e : core::digest::led_to(held_->society, id, 6)) after.push_back(record_entry(*e));
+    out["grew_from"] = before;
+    out["led_to"] = after;
+    out["cause_missing"] = cause_missing;
+    out["dropped"] = static_cast<int64_t>(held_->society.archive.dropped());
     return out;
 }
 
@@ -4884,6 +4952,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     Dictionary playtest;
     playtest["uncapped"] = s.playtest.uncapped;
     playtest["no_stops"] = s.society.news_never_stops;
+    playtest["observing"] = s.society.observing;
+    playtest["experimenting"] = s.society.experimenting;
     playtest["run_to_years"] = s.playtest.run_to_years;
     d["playtest"] = playtest;
     Dictionary stop;
@@ -5639,6 +5709,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 e["group"] = m.group;
                 e["myth"] = m.myth;
                 e["record"] = m.record;
+                e["atlas_key"] = String(atlas_ruin_key(m).c_str());
                 e["clue"] = String::utf8(m.clue.c_str());
                 e["people_name"] = String::utf8(core::people_label(so, sp, m.people).c_str());
                 // Ruins That Remain: how it ended, what it was, how worn it is now (worked out here from the
@@ -6181,18 +6252,24 @@ Array SimCore::get_smooth_mesh_arrays() const {
     return mesh_to_arrays(core::build_smooth_globe_mesh(*held_->grid));
 }
 
-// The mini maps' lookup: "cells" and "weights", each a PackedFloat32Array of
-// three floats per pixel (an RGBF image's data), for the current grid.
+// The mini maps' and flat cartography lookup: "cells" and "weights", each a
+// PackedFloat32Array of three floats per pixel (an RGBF image's data), for the
+// current grid. Reads current_snapshot() so it is safe to call from Godot's
+// WorkerThreadPool without blocking the main thread.
 Dictionary SimCore::get_map_lookup(int width, int height) const {
     Dictionary out;
-    if (!held_->has_planet || width <= 0 || height <= 0 || width > 4096 || height > 4096) return out;
-    const core::MapLookup m = core::build_map_lookup(*held_->grid, width, height);
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    if (!snap || !snap->has_planet || !snap->grid || width <= 0 || height <= 0 || width > 4096 || height > 4096)
+        return out;
+    const core::MapLookup m = core::build_map_lookup(*snap->grid, width, height);
     PackedFloat32Array cells, weights;
     cells.resize(static_cast<int64_t>(m.cells.size()));
     weights.resize(static_cast<int64_t>(m.weights.size()));
+    float *cw = cells.ptrw();
+    float *ww = weights.ptrw();
     for (size_t i = 0; i < m.cells.size(); ++i) {
-        cells.set(static_cast<int64_t>(i), static_cast<float>(m.cells[i]));
-        weights.set(static_cast<int64_t>(i), m.weights[i]);
+        cw[i] = static_cast<float>(m.cells[i]);
+        ww[i] = m.weights[i];
     }
     out["width"] = m.width;
     out["height"] = m.height;

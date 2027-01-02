@@ -65,7 +65,8 @@ func build() -> void:
 	_flows(near, far)
 	_side(near)
 	_side(far)
-	_actions(near, far)
+	if main.can_shape():
+		_actions(near, far)
 
 
 # The load being followed: what it is, and how far it has come.
@@ -166,6 +167,8 @@ func _actions(near: Dictionary, far: Dictionary) -> void:
 	var taker := int(story.get("to", -1))
 	if taker < 0:
 		taker = int(far["group"])
+	if not main.managing():
+		return
 	box.add_child(more("projects", "projects the two can share", func(into: Control):
 		var costs: Array = society().get("costs", [])
 		for p in PROJECTS:

@@ -1,6 +1,6 @@
 # Development guide
 
-Use these practices when deciding what to build and how to verify it. The [roadmap](../ROADMAP.md) holds long-term direction; the [shared sprint direction](sprints/README.md#shared-direction-for-future-sprints) describes the performance workflow and its limits.
+Use these practices when deciding what to build and how to verify it. [The vision](vision.md) decides the direction; the [roadmap](../ROADMAP.md) holds what is still to be built; the [shared sprint direction](sprints/README.md#shared-direction-for-future-sprints) describes the performance workflow and its limits.
 
 ## Learn from play
 
@@ -18,9 +18,9 @@ The scripts are in `game/scripts/playtest/`. Nothing here is saved with a world 
 - **The event trace** says why time stopped, what a click hit and where a flight was sent, with the code that asked. It is also `events.txt` in a report.
 - **The flash check:** `tools/flash-check.ps1 -Save <save>` plays each saved view at every speed, records every frame drawn, and measures flashes against the limit of three a second in any region (WCAG 2.3.1). `-Scenes impact,moon,lightning` measures the sudden lights and `-Calm` turns on **Reduce flashes**. Run it alone: under 25 frames a second it can miss flashes and says so. It finds likely trouble and does not certify that a picture is safe.
 
-## Give features a player purpose
+## Give features a purpose
 
-For substantial features, identify the experience or player question they should make possible. Prefer a small slice that can test that idea before extending the system. Working simulation and passing tests show what a system does; play can show whether it is understandable and worth attention.
+For substantial features, identify what someone exploring the world could see, reach or understand because of them. Prefer a small slice that can test that idea before extending the system. Working simulation and passing tests show what a system does; play can show whether it is understandable and worth attention.
 
 ## Interpret timing checks in context
 

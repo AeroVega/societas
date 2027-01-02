@@ -1,5 +1,7 @@
 # Acumen catalogue ideas
 
+> **Not an active plan.** It was written for the earlier game. The direction since January 1, 2027 is in [the vision](../vision.md) and the next work in [Simulation First](simulation-first.md). Kept as evidence.
+
 Companion to [Challenges and Callings Library](challenges-and-callings-library.md). Prices are proposals. An action should show its candidate, cost, readiness and likely consequence before purchase. Charge when the council, rite, lesson or works can actually begin. Give the player a place to return to and a way to see what the people made of it.
 
 Every purchase in this catalogue has a playable first version in `sim/core/src/sim/acumen_projects.cpp`, `acumen_journeys.cpp` and `acumen_finish.cpp`.

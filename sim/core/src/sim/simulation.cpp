@@ -1,4 +1,5 @@
 #include "societas/sim/simulation.h"
+#include "society_internal.h"
 
 #include "societas/sim/coast.h"
 #include "societas/sim/settlements.h"
@@ -30,6 +31,11 @@ using Clock = std::chrono::steady_clock;
 double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); }
 
 constexpr char kSaveMagic[8] = {'S', 'O', 'C', 'I', 'E', 'T', 'A', 'S'};
+// An experimental world (sim/dawn.h) signs its saves differently, so a game that knows nothing of it refuses them.
+constexpr char kDawnMagic[8] = {'S', 'O', 'C', 'I', 'D', 'A', 'W', 'N'};
+bool known_magic(const char *magic) {
+    return std::memcmp(magic, kSaveMagic, sizeof(kSaveMagic)) == 0 || std::memcmp(magic, kDawnMagic, sizeof(kDawnMagic)) == 0;
+}
 constexpr double kAtmosphereIntervalYears = 1.0;
 constexpr double kSpinUpYears = 4.0;
 
@@ -640,6 +646,8 @@ bool Simulation::canonical(Command &c) const {
             if (!locked() || c.act < 0 || c.act > kLastPlaytestAid) return false;
             if (c.act == static_cast<int32_t>(PlaytestAid::Uncapped) && c.flag == playtest_.uncapped) return false;
             if (c.act == static_cast<int32_t>(PlaytestAid::NoStops) && c.flag == society_.news_never_stops) return false;
+            if (c.act == static_cast<int32_t>(PlaytestAid::Observe) && c.flag == society_.observing) return false;
+            if (c.act == static_cast<int32_t>(PlaytestAid::Experiment) && c.flag == society_.experimenting) return false;
             if (c.act == static_cast<int32_t>(PlaytestAid::RunToYear) &&
                 (c.flag ? !(c.brush.strength > era_years_) || society_.play.jump.running() : playtest_.run_to_years < 0.0))
                 return false;
@@ -1120,6 +1128,13 @@ void Simulation::apply(const Command &raw) {
                 case PlaytestAid::NoStops:
                     society_.news_never_stops = command.flag;
                     break;
+                case PlaytestAid::Observe:
+                    society_.observing = command.flag;
+                    speed_index_ = std::min(speed_index_, max_speed_index());
+                    break;
+                case PlaytestAid::Experiment:
+                    society_.experimenting = command.flag;
+                    break;
                 case PlaytestAid::RunToYear:
                     playtest_.run_to_years = command.flag ? command.brush.strength : -1.0;
                     if (!command.flag) break;
@@ -1528,6 +1543,13 @@ std::vector<AerosolSource> Simulation::aerosol_sources() const {
     return out;
 }
 
+bool Simulation::begin_dawn(const dawn::Rules &rules) {
+    if (!rules.any() || !rules.valid() || !locked() || !society_world_.ready() || society_.season != 0 || experimental()) return false;
+    detail::dawn_begin(society_, society_world_, rules);
+    bump_society_serial();
+    return true;
+}
+
 uint64_t Simulation::state_hash() const {
     uint64_t h = kFnvOffset;
     ByteWriter w;
@@ -1551,6 +1573,7 @@ uint64_t Simulation::state_hash() const {
     if (in_ages()) ages_.save(w);
     species_.save(w);
     society_.save(w);
+    if (experimental()) society_.save_dawn(w);
     tectonics_.save(w);
     craft_.hash(h);
     if (climate_->circulation() != Climate::kLatitudeBands) w.put(circulation_due_);
@@ -1571,12 +1594,12 @@ std::string Simulation::summary() const {
         case StartMode::Template: start = "Template: " + config_.template_name; break;
         default: start = "Seeded world, seed " + std::to_string(config_.seed); break;
     }
-    return start + " · " + summarize(presets_).text;
+    return (experimental() ? "Experimental early peoples · " : "") + start + " · " + summarize(presets_).text;
 }
 
 std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     ByteWriter w;
-    w.put_raw(kSaveMagic, sizeof(kSaveMagic));
+    w.put_raw(experimental() ? kDawnMagic : kSaveMagic, sizeof(kSaveMagic));
     w.put(kSaveVersion);
     // Version 2: a header for the slot list, prefixed by its size so a
     // reader can skip it.
@@ -1639,13 +1662,14 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
     society_.save_appendix(w);
+    if (experimental()) society_.save_dawn(w);
     return std::move(w.bytes());
 }
 
 bool Simulation::read_info(const uint8_t *data, size_t size, SaveInfo &out, std::string &error) {
     ByteReader r(data, size);
     char magic[8];
-    if (!r.get_raw(magic, sizeof(magic)) || std::memcmp(magic, kSaveMagic, sizeof(magic)) != 0) {
+    if (!r.get_raw(magic, sizeof(magic)) || !known_magic(magic)) {
         error = "not a Societas save file";
         return false;
     }
@@ -1672,7 +1696,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     ByteReader r(data, size);
     char magic[8];
     uint32_t version = 0;
-    if (!r.get_raw(magic, sizeof(magic)) || std::memcmp(magic, kSaveMagic, sizeof(magic)) != 0) {
+    if (!r.get_raw(magic, sizeof(magic)) || !known_magic(magic)) {
         error = "not a Societas save file";
         return false;
     }
@@ -1841,6 +1865,10 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         }
     }
     if (!society.load_appendix(r, static_cast<int>(cells), !intelligence, version, error)) return false;
+    if (std::memcmp(magic, kDawnMagic, sizeof(magic)) == 0 && (!intelligence || !society.load_dawn(r, static_cast<int>(cells)))) {
+        error = "this experimental world was saved by another version of the experiment, or is corrupt";
+        return false;
+    }
     if (!r.at_end()) {
         error = "unexpected data after the end of the save";
         return false;

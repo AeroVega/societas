@@ -104,7 +104,7 @@ func _process(_delta: float) -> void:
 
 
 func _step() -> void:
-	var on: bool = main.state.get("locked", false) and not (main.journey and main.journey.playing) and main.ui.visible
+	var on: bool = main.state.get("locked", false) and not (main.journey and main.journey.playing) and main.ui.visible and not main.flat_map_active()
 	visible = on
 	if not on:
 		return

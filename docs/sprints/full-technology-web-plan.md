@@ -1,5 +1,7 @@
 # Expanding the technology web: stone tools to the modern age
 
+**Historical planning reference (December 28, 2026).** Preserved for the simulation-first direction; this is not an active sprint or implementation authorization. The implementation state, mode split, player-agency model, prerequisites and proposed phase sequence below describe the earlier game. For current direction consult [the vision](../vision.md), [Simulation First](simulation-first.md) and [the roadmap](../../ROADMAP.md). For as-built technology and biomes consult [the technology web](../technology-web.md) and [Legendary biomes](legendary-biomes.md). The earlier proposals do not override those documents.
+
 **Planning / brainstorm, December 28, 2026. No implementation is authorized yet.** Connie's intended horizon is the full arc from early stone-tool makers to the modern age. This supplements the [existing technology web](../technology-web.md), not a replacement for it or a claim that the simulation currently reaches modernity.
 
 ## Where we stand

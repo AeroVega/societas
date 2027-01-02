@@ -1,5 +1,7 @@
 # Plan: answering the December 27 playtest
 
+> **Not an active plan.** It was written for the earlier game. The direction since January 1, 2027 is in [the vision](../vision.md) and the next work in [Simulation First](simulation-first.md). Kept as evidence.
+
 **Source:** Connie and Skydive's December 27, 2026 playtest feedback in the planning session, findings 1–65. The detailed observations and reproduction context remain in that session; the findings are grouped below. This is a plan, not a claim that the symptoms have been reproduced or their causes established. Start each sprint from current `main`, inspect current behavior, and follow the [shared sprint direction](README.md#shared-direction-for-future-sprints).
 
 ## What to change

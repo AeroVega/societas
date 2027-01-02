@@ -176,3 +176,60 @@ TEST_CASE("playtest: nothing to hold before the people have emerged") {
     CHECK(sim.command_log().size() == logged);
     CHECK_FALSE(sim.playtest().uncapped);
 }
+
+// Simulation First: Chronicles is watched unless the game's retired management layer is on.
+TEST_CASE("playtest: a world that is watched lets its years pass freely, and is the same world") {
+    Simulation watched, managed;
+    begin_chronicles(watched);
+    begin_chronicles(managed);
+    const uint64_t hash = watched.state_hash();
+    watched.apply(Command::playtest(PlaytestAid::Observe, true));
+    CHECK(watched.society().observing);
+    CHECK(watched.state_hash() == hash);
+    CHECK(watched.max_speed_index() == society::kLastSpeedIndex);
+    CHECK(managed.max_speed_index() == modes::kChroniclesTopSpeed);
+    CHECK(watched.society().rules().pays);  // what a power costs is not touched
+    const size_t logged = watched.command_log().size();
+    watched.apply(Command::playtest(PlaytestAid::Observe, true));  // already so
+    CHECK(watched.command_log().size() == logged);
+
+    // Thirty years at once, unearned: refused to the managed world, which lives them at its own pace.
+    for (Simulation *s : {&watched, &managed}) s->apply(Command::playtest(PlaytestAid::NoStops, true));
+    managed.apply(Command::generation_jump(true, 30.0));
+    CHECK_FALSE(managed.society().play.jump.running());
+    watched.apply(Command::generation_jump(true, 30.0));
+    REQUIRE(watched.society().play.jump.running());
+    run(watched, 60000);
+    managed.apply(Command::playtest(PlaytestAid::RunToYear, true, watched.era_years()));
+    run(managed, 60000);
+    REQUIRE(watched.era_years() >= 29.9);
+    REQUIRE(managed.era_years() == watched.era_years());
+    REQUIRE(watched.society().groups.size() == managed.society().groups.size());
+    for (size_t i = 0; i < watched.society().groups.size(); ++i) {
+        CHECK(watched.society().groups[i].cell == managed.society().groups[i].cell);
+        CHECK(watched.society().groups[i].population == managed.society().groups[i].population);
+        CHECK(watched.society().groups[i].stores == managed.society().groups[i].stores);
+    }
+
+    // Managed again, it runs no faster than it did.
+    watched.apply(Command::set_speed(modes::kSandboxTopSpeed));
+    CHECK(watched.speed_index() == modes::kSandboxTopSpeed);
+    watched.apply(Command::playtest(PlaytestAid::Observe, false));
+    CHECK(watched.speed_index() == modes::kChroniclesTopSpeed);
+}
+
+TEST_CASE("playtest: a save does not say whether its world was watched") {
+    Simulation sim;
+    begin_chronicles(sim);
+    sim.apply(Command::playtest(PlaytestAid::Observe, true));
+    sim.apply(Command::set_speed(modes::kSandboxTopSpeed));
+    for (int i = 0; i < 10; ++i) sim.step();
+    const std::vector<uint8_t> bytes = sim.save();
+    std::string error;
+    REQUIRE(sim.load(bytes.data(), bytes.size(), error));
+    CHECK_FALSE(sim.society().observing);
+    CHECK(sim.speed_index() <= modes::kChroniclesTopSpeed);
+    const uint64_t hash = sim.state_hash();
+    sim.apply(Command::playtest(PlaytestAid::Observe, true));
+    CHECK(sim.state_hash() == hash);
+}

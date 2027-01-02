@@ -1,5 +1,7 @@
 # Legendary biomes: rare places worth discovering
 
+**Historical planning reference (December 28, 2026).** Preserved for the simulation-first direction; this is not an active sprint or implementation authorization. The implementation state, mode split, player-agency model, prerequisites and proposed phase sequence below describe the earlier game. For current direction consult [the vision](../vision.md), [Simulation First](simulation-first.md) and [the roadmap](../../ROADMAP.md). For as-built technology and biomes consult [the technology web](../technology-web.md) and [Legendary biomes](legendary-biomes.md). The earlier proposals do not override those documents.
+
 **Owner direction, December 28, 2026. Planning only.** Wait until [PR #133, A world that reads](https://github.com/AeroVega/societas/pull/133), has merged before starting implementation. Reassess the resulting terrain and world-generation architecture then; no simulation, rendering, or creature-spawn changes are part of this document.
 
 ## The player promise

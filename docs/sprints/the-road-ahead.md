@@ -1,5 +1,7 @@
 # The road ahead
 
+> **Not an active plan.** It was written for the earlier game. The direction since January 1, 2027 is in [the vision](../vision.md) and the next work in [Simulation First](simulation-first.md). Kept as evidence.
+
 These are directions to revisit, not an implementation order. The five sprints that came before them (Far-View Scenery, A Richer Landscape, Peoples You Can Tell Apart, Ruins That Remain and Reading the Rock) have landed; their reports are in the [sprint index](README.md). The [December 13 playtest](../reviews/playtest-2026-12-13.md) proposes newer themes that these ideas can fit into. Write a full kickoff only when current play shows the next system is needed.
 
 Build on existing beliefs, warnings, myths and chronicles where useful. Refine each idea against current play before writing a kickoff.

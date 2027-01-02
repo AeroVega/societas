@@ -5,9 +5,9 @@
 # world itself is like for them, and the ages again, are there to be asked for.
 # Towns and Cities: the same dialog renames what the world named (open_rename):
 # a place, a region, a volcano or a fault, a Great Person (SimCore.rename).
-# Sandbox and Chronicles: naming them is also where the player chooses how to
-# go on (SimCore.choose_mode), once: first who they are and their name, then
-# the two ways to play, side by side.
+# Naming them opens the world in Chronicles (SimCore.choose_mode). Sandbox worlds from before stay
+# Sandbox; its tools are now the experiments a watcher can open (main.gd, set_experimenting). Only the
+# retired management layer still asks which of the two to play.
 class_name NameDialog
 extends Control
 
@@ -33,7 +33,6 @@ const MODES := {
 	CHRONICLES: ["Chronicles", "Follow peoples through their history", ["Mana pays for small changes to the land, Acumen for help to its people", "The game follows each change and shows whether it met its goal",
 		"Time runs at up to a week a second; a change that holds earns 30 years"]],
 }
-
 
 func setup(main_node: Node) -> void:
 	main = main_node
@@ -107,6 +106,8 @@ func _who() -> void:
 	_box.add_child(UiTheme.heading("What are they called?"))
 	var current := String(sp.get("name", ""))
 	_name_field(_name if _name != "" else (current if current != "" else suggest_name(int(state.get("seed", 1)))))
+	if not main.managing():
+		_box.add_child(ShellPage.small("Their history goes on by itself, and you watch it in Chronicles. Experimental tools for changing rain, rivers and land are on the World page."))
 	if not state.get("eon", {}).get("chapters", []).is_empty():
 		_foot.add_child(ShellTheme.button("See the ages again", _look_back, "QuietButton"))
 	_ok = ShellTheme.button("Name them", _confirm, "PrimaryButton")
@@ -245,6 +246,8 @@ func _confirm() -> void:
 		_close()
 		done.call(_name)
 		return
+	if _mode == 0 and not main.managing():
+		_mode = CHRONICLES
 	if _mode == 0:
 		if _naming:
 			_how()

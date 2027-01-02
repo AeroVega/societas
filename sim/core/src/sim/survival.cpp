@@ -126,6 +126,7 @@ void survival_opening(SocietyWorld &world, int cell, Survival &h, double &stores
 }
 
 double survival_capacity(const Group &g) {
+    if (g.life.rules.gradual) return dawn_room(g);
     switch (g.survival.home) {
         case Home::Band: return kPackYears;
         case Home::Camp: return kCampYears;
@@ -154,7 +155,7 @@ double survival_catch(const Group &g, const LandYield &y, const SeasonWeather &w
     std::array<double, kKinds> food{};
     food[kWild] = std::max(0.0, y.forage - y.forage_water) * g.animals.game * wild_season[sy] * forage_ratio(w.rain) * (1.0 - 0.32 * chill);
     const double open_water = 1.0 - (y.coast ? 0.30 : 0.48) * chill;
-    food[kFish] = y.forage_water * g.animals.fishery * fish_season[sy] * open_water * (1.0 - 0.45 * high_water);
+    food[kFish] = y.forage_water * g.animals.fishery * fish_season[sy] * open_water * (1.0 - 0.45 * high_water) * dawn_low_water(g, y, w);
     const bool mixed = g.plots.share > 0;
     const Way source = mixed ? g.plots.alternative : g.way;
     if (source == Way::Herding) {
@@ -175,7 +176,7 @@ double survival_hands(const Group &g, const LandYield &y, const SeasonWeather &w
     const double labour = mixed ? way_labour(g.plots.alternative) * g.population * hands_free(g) :
                           (g.way == Way::Farming ? 1.25 : way_labour(g.way)) * g.population * (1.0 - g.econ.craft);
     // Less food fits in a day's work when part of it goes to keeping warm or off the water.
-    return labour * (0.25 + (sy == 3 ? -0.035 : 0.02)) / (survival_need(g, y, w, sy) + 0.14 * high_water);
+    return labour * (0.25 + (sy == 3 ? -0.035 : 0.02)) / (survival_need(g, y, w, sy) + 0.14 * high_water) * hands_left(g);
 }
 
 // Richer land lets each hand gather more: a share of what the land offers beyond the hands' day counts.
@@ -186,7 +187,7 @@ double gathered(double offered, double hands) {
 double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &w, int sy,
                        std::array<double, economy::kKinds> *parts, double herd) {
     const double total = survival_catch(g, y, w, sy, parts, herd);
-    return (1 - g.plots.share) * gathered(total, survival_hands(g, y, w, sy));
+    return (g.life.on ? 1.0 : 1 - g.plots.share) * gathered(total, survival_hands(g, y, w, sy));
 }
 
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
@@ -217,6 +218,28 @@ void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather 
     }
 }
 
+// A camp has come to be a lasting village: the record, the news and the hearth's own goals.
+void village_founded(Ctx &x, const Group &g, const std::string &cause) {
+    x.s.challenges.witness_event(challenges::Board::Hearth, g.id, g.cell, x.world);
+    const std::string title = "A permanent village at " + town(g);
+    record(x, g, RecordKind::Settled, title,
+           "Durable homes and a larger food store go up around the hearth.", cause,
+           "They carry more food through shortages here, but have more to lose if the land floods or fails.");
+    news::Event ev;
+    ev.kind = kInterruptSettled;
+    ev.text = title;
+    ev.has_place = true;
+    ev.place = x.world.grid().center(g.cell);
+    ev.group_id = g.id;
+    ev.people_id = g.people;
+    ev.people = g.population;
+    ev.place_name = town(g);
+    int villages = 0;
+    for (const Group &o : x.s.groups) villages += o.survival.home == Home::Village;
+    ev.first = villages <= 1 ? news::FirstScope::World : news::FirstScope::None;
+    notify_event(x, std::move(ev));
+}
+
 void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
     Survival &h = g.survival;
     const double n = g.population;
@@ -224,7 +247,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
     const double stored = g.stores / n;
     // Living Resources: only a herd they hold, or one that runs wild here, can be kept.
     bool wild_herd = false;
-    const int herd_kind = h.mobile() && g.way == Way::Foraging ? usable_kind(x, g, true, &wild_herd) : -1;
+    const int herd_kind = !g.life.rules.ecology && h.mobile() && g.way == Way::Foraging ? usable_kind(x, g, true, &wild_herd) : -1;
     if (herd_kind >= 0 && mobile_way(y, kind_factor(x.world, g, herd_kind, g.cell, 2)) == Way::Herding && invest(g, 0.02, 0.11)) {
         tame(x, g, herd_kind, wild_herd, nullptr);
         g.way = Way::Herding;
@@ -238,9 +261,10 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
         h.insulated = false;
         h.wintered = false;
     }
-    if (h.home == Home::Band && water < 0.4 && (h.fire || h.insulated) && invest(g, kCampWork, 0.13)) {
+    const double pitch = g.life.rules.gradual ? dawn::kCampCost : kCampWork;
+    if (h.home == Home::Band && water < 0.4 && (h.fire || h.insulated) && invest(g, pitch, g.life.rules.gradual ? 0.08 : 0.13)) {
         h.home = Home::Camp;
-        h.work = kCampWork;
+        h.work = pitch;
         h.provision = Provision::Stored;
         record(x, g, RecordKind::Survival, "A seasonal camp at " + town(g),
                "The band puts food in a raised store and anchors shelters around it.",
@@ -262,6 +286,11 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
                "The people at " + town_in(g) + " came through the lean season with food left.",
                "The season's food and the camp's stores covered their needs.", "They can put work into staying here.");
     }
+    if (g.life.rules.gradual) {
+        dawn_settle(x, g, y, sy, water >= 0.35 && !g.above_flood());
+        dawn_gardens(x, g, y, w, sy);
+        return;
+    }
     // Research only: once a year a camp weighs staying against moving on. Without the rounds rule it is only counted.
     const bool rounds = x.world.research_rules().rounds;
     mobility::Ledger &ledger = x.world.mobility;
@@ -280,25 +309,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
         if (h.work >= kVillageWork) {
             if (ledger.on) ++ledger.settled[static_cast<size_t>(rounds ? g.rounds.choice : weigh_settling(x, g, (sy + 1) % people::kSeasons))];
             h.home = Home::Village;
-            x.s.challenges.witness_event(challenges::Board::Hearth, g.id, g.cell, x.world);
-            const std::string title = "A permanent village at " + town(g);
-            record(x, g, RecordKind::Settled, title,
-                   "Durable homes and a larger food store go up around the hearth.",
-                   "A lean season proved the site could feed them, and later surpluses paid for foundations and storage.",
-                   "They carry more food through shortages here, but have more to lose if the land floods or fails.");
-            news::Event ev;
-            ev.kind = kInterruptSettled;
-            ev.text = title;
-            ev.has_place = true;
-            ev.place = x.world.grid().center(g.cell);
-            ev.group_id = g.id;
-            ev.people_id = g.people;
-            ev.people = g.population;
-            ev.place_name = town(g);
-            int villages = 0;
-            for (const Group &o : x.s.groups) villages += o.survival.home == Home::Village;
-            ev.first = villages <= 1 ? news::FirstScope::World : news::FirstScope::None;
-            notify_event(x, std::move(ev));
+            village_founded(x, g, "A lean season proved the site could feed them, and later surpluses paid for foundations and storage.");
         }
     }
 
@@ -412,6 +423,7 @@ void survival_relocate(Ctx &x, Group &g, int cell) {
     h.work = 0.0;
     h.provision = Provision::None;
     if (rounds) reach_camp(g, x.now);
+    dawn_arrived(x, g, nullptr);
     if (h.cache_cell == cell) {
         econ_follow(g);
         econ_recover_cache(g);
@@ -483,6 +495,7 @@ void survival_moves(Ctx &x) {
     parallel_for(static_cast<int>(movers.size()), 64, [&](int begin, int end) {
         for (int m = begin; m < end; ++m) {
             const Group &g = s.groups[movers[m]];
+            if (g.life.on) continue;  // (weighed in turn below, by the ground others work)
             Group traveller;
             traveller.population = g.population;
             traveller.survival.home = Home::Band;
@@ -514,7 +527,8 @@ void survival_moves(Ctx &x) {
         // Water high this season is a reason to leave even if the event expires before next season.
         const double water = std::max(flood(land, w), land.river ? std::clamp((g.season_river - 1.45) / 1.2, 0.0, 1.0) : 0.0);
         const double stores = g.stores / g.population;
-        double land_food = survival_gather(g, land, w, sy, nullptr, living::herd_factor(world, g, here)) / g.population;
+        double land_food = (g.life.on ? dawn_camp_food(x, g, here, w, sy)
+                                      : survival_gather(g, land, w, sy, nullptr, living::herd_factor(world, g, here))) / g.population;
         const double need = 0.25 * survival_need(g, land, w, sy);
         const bool rounds = on_rounds(g);
         int camps_here = 1;
@@ -558,6 +572,14 @@ void survival_moves(Ctx &x) {
             return false;
         };
         double target_days = 0.0;
+        if (g.life.on)
+            for (const auto &[cell, days] : reach[mover_of[gi]]) {
+                const LandYield &there = world.land(cell);
+                if (cell == here || !there.settle || taken.holds(cell) || !(dawn_knows(x, g, cell) || offered_near(cell))) continue;
+                const SeasonWeather &weather = outlook(cell);
+                camps[mover_of[gi]].push_back(Camp{cell, days, dawn_camp_food(x, g, cell, weather, sy) / g.population,
+                                                   survival_need(g, there, weather, sy), flood(there, weather), cold(there, weather, sy), stored_at(g, cell)});
+            }
         taken.release(here);  // their own camp doesn't stand in their way
         for (const Camp &c : camps[mover_of[gi]]) {
             if (c.cell == here || taken.holds(c.cell)) continue;
@@ -567,7 +589,7 @@ void survival_moves(Ctx &x) {
                                  (rounds ? mobility::kShelterWorth * camp_standing(g, c.cell, x.now) : 0.0);
             // Among settled people who sow, a camp grows into a village: it needs the country a village does,
             // unless a host has asked them in or their own cache waits there.
-            if (score > best && (!taken.established || c.stored > 0.0 || (rounds && camp_standing(g, c.cell, x.now) > 0.0) || offered_near(c.cell) ||
+            if (score > best && (!taken.established || g.life.rules.branch || c.stored > 0.0 || (rounds && camp_standing(g, c.cell, x.now) > 0.0) || offered_near(c.cell) ||
                                  open_to_settlers(world, taken, c.cell))) {
                 best = score;
                 target = c.cell;
@@ -595,6 +617,7 @@ void survival_moves(Ctx &x) {
         }
         econ_take(g, excess - left, false);
         survival_relocate(x, g, target);
+        dawn_moved(x, g, here, false);
         if (world.mobility.on) {
             ++world.mobility.moves;
             world.mobility.returns += recovered > 0.0 || g.rounds.returned;

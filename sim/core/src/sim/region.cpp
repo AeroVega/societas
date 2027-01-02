@@ -516,14 +516,35 @@ DrawnLand::DrawnLand(const HexGrid &grid, const std::vector<float> &elevation, u
       cell_km_(cell_spacing_km(grid, radius_km)), channel_(channel), water_(water && !water->empty() ? water : nullptr),
       fine_(fine && !fine->empty() ? fine : nullptr), serial_(next_serial()) {}
 
+// How deep a river has cut below its bed's own height. By that height alone, so that water running down its bed
+// runs down the ground: cut by how hilly the country is, a river climbed out of its trench as it left the hills.
+double channel_cut_m(double bed_m) {
+    return std::clamp(bed_m * 0.23, 0.0, 12.0 + 30.0 * smooth01((bed_m - 500.0) / 1500.0));
+}
+
+double bed_of_floor_m(double floor_m) {
+    if (floor_m <= 0.0) return floor_m;
+    double bed = floor_m / 0.77;
+    if (bed * 0.23 > 12.0)
+        for (int k = 0; k < 8; ++k) bed = floor_m + channel_cut_m(bed);  // (the cut hardly changes with it)
+    return bed;
+}
+
+// How far the water has come down a waterfall, `x` km from the river's bank. Its lip is worn back furthest where the
+// river runs over it, so the cliff bends downstream to either side; it drops in ledges, but clear in one leap under
+// the water.
+static double fallen_m(const ChannelSample &water, double x, double bars, double fold) {
+    const double lip = 1000.0 * (water.fall_km - 0.75 * x / (1.0 + 0.35 * x)) + (90.0 * bars + 260.0 * fold) * smooth01(x / 0.12);
+    const double t = std::clamp(lip / (12.0 + 1.7 * water.fall_m), 0.0, 1.0);
+    const double steps = t - 0.8 * std::sin(kTwoPi * 2.0 * t) / (kTwoPi * 2.0);
+    return water.fall_m * (t + (steps - t) * smooth01(x / 0.02));
+}
+
 // The land's own relief round a smooth height `base`, with the valley its river has cut. It depends on
 // the place alone, not on the camera, the tile's level or the order of visits.
 // `rough` is the relief's strength where the player or nature set it (FineRelief), 1 elsewhere.
 double DrawnLand::relief(const Vec3 &p, double base, const Shores &shores, const Vec3 &slope, double rough,
-                         const ChannelSample &course) const {
-    ChannelSample water = course;
-    // (its bed was laid on the cells' own heights: where the land is drawn lower than they are, it goes down too)
-    water.bed_m = std::min(water.bed_m, base + 40.0);
+                         const ChannelSample &water) const {
     const GradientNoise &noise = noise_;
     const double coast = smooth01((base - sea_m_) / 90.0);
     const double hills = smooth01((shores.rise_m - 100) / 1350.0);
@@ -531,7 +552,11 @@ double DrawnLand::relief(const Vec3 &p, double base, const Shores &shores, const
     // Water's work, and the small unevenness no stream has had a say in.
     const Carved carved = carve_land(p * region::kDetailWavelengthKm, slope, base - sea_m_,
                                       std::max(-shores.coast.shore_km, (base - sea_m_) / 12.0), rough);
-    const double upland = carved.add_m + coast * rough * ((8.0 + 10.0 * hills) * noise.fbm(p * 9.0, 4));
+    // (no range stands right over the sea or a lake: the shore keeps its own shape)
+    const double from_shore = smooth01((-shores.coast.shore_km - 2.0) / 14.0) *
+                              (shores.lake_near ? smooth01((-shores.lake.shore_km - 0.5) / 7.0) : 1.0);
+    const double range = from_shore > 0.0 ? from_shore * mountains_m(p * region::kDetailWavelengthKm, base - sea_m_, shores.rise_m, rough) : 0.0;
+    const double upland = carved.add_m + range + coast * rough * ((8.0 + 10.0 * hills) * noise.fbm(p * 9.0, 4));
     const double ground = base + upland;
     if (water.bank_km >= 5.9) return ground;
 
@@ -559,20 +584,12 @@ double DrawnLand::relief(const Vec3 &p, double base, const Shores &shores, const
     const double merge = smooth01((x - 1.5) / 4.4);
     const double unfurl = smooth01((x - bench * (1 + 0.8 * fold)) / (3.2 + fold));
     double bed = water.bed_m;
-    if (water.fall_m > 0.0) {
-        // A waterfall. Its lip is worn back furthest where the river runs over it, so the cliff bends
-        // downstream to either side; it drops in ledges, but clear in one leap under the water.
-        const double lip = 1000.0 * (water.fall_km - 0.75 * x / (1.0 + 0.35 * x)) + (90.0 * bars + 260.0 * fold) * smooth01(x / 0.12);
-        const double t = std::clamp(lip / (12.0 + 1.7 * water.fall_m), 0.0, 1.0);
-        const double steps = t - 0.8 * std::sin(kTwoPi * 2.0 * t) / (kTwoPi * 2.0);
-        bed -= water.fall_m * (t + (steps - t) * smooth01(x / 0.02));
-    }
+    if (water.fall_m > 0.0) bed -= fallen_m(water, x, bars, fold);
     // The deeper a river lies under the country, the wider it has opened its valley: a narrow slot would fall
     // between the ground's triangles.
     const double deep = smooth01((base + std::max(0.0, upland) - water.bed_m - 60.0) / 260.0);
     const double floor = bed + (base - bed) * (unfurl + (smooth01(x / 5.9) - unfurl) * deep);
-    const double cut = std::clamp((floor - sea_m_) * 0.23, 0.0, 12.0 + 30 * hills);
-    const double valley = floor - cut + shelf + (coast * (flank + bars * 2.0) + upland * 0.34) * spur;
+    const double valley = floor - channel_cut_m(floor - sea_m_) + shelf + (coast * (flank + bars * 2.0) + upland * 0.34) * spur;
     return valley + (ground - valley) * merge;
 }
 
@@ -891,7 +908,25 @@ DrawnLand::Ground DrawnLand::at(const Vec3 &d) const {
         out.surface_m = std::max(out.height_m, sea_m_);
         if (was_open && !open) out.edge = static_cast<float>(-kDryShoreKm);
     }
-    if (open || !shores.lake_near) return out;
+    // Whatever the shores and the country do beside it, the floor of a river's channel is the river's own: it was
+    // laid from its source to its mouth and never rises.
+    const auto floored = [&]() {
+        constexpr double kSideKm = 0.05;
+        if (water.bank_km >= kSideKm) return;
+        double bed = water.bed_m - sea_m_;
+        if (water.fall_m > 0.0) {
+            const Vec3 p = d * (radius_km_ / region::kDetailWavelengthKm);
+            bed -= fallen_m(water, std::max(0.0, water.bank_km), noise_.fbm(p * 86.0, 3), noise_.fbm(p * 7.0, 4));  // (as relief has it)
+        }
+        const double floor = sea_m_ + std::max(0.05, bed - channel_cut_m(bed));
+        out.height_m = floor + (out.height_m - floor) * smooth01(water.bank_km / kSideKm);
+        out.surface_m = out.height_m;
+    };
+    if (open) return out;
+    if (!shores.lake_near) {
+        floored();
+        return out;
+    }
     if (shores.lake.shore_km <= 0.0) {
         // Round a lake the country stands at the water's height or above it, and only by degrees goes back to its
         // own hollows: no lake is held up on a pedestal.
@@ -902,12 +937,38 @@ DrawnLand::Ground DrawnLand::at(const Vec3 &d) const {
         out.surface_m = std::max(out.height_m, sea_m_);
     }
     out.edge = lake_edge_value(shores.lake);
-    if (out.edge == static_cast<float>(-kDryShoreKm)) return out;
+    if (out.edge == static_cast<float>(-kDryShoreKm)) {
+        floored();
+        return out;
+    }
     out.height_m = lake_ground(shores.lake, out.height_m, smooth, water.bank_km);
     // A lake's bed can lie below the sea, but is not drawn there: the sea's own water would show in it.
     out.height_m = std::max(out.height_m, sea_m_ + 0.3);
     out.surface_m = shores.lake.shore_km > 0.0 ? std::max(out.height_m, shores.lake.level_m) : out.height_m;
+    if (shores.lake.shore_km <= 0.0) floored();
     return out;
+}
+
+double DrawnLand::country_m(const Vec3 &d) const {
+    const Shores near = shores(d, ChannelSample{});
+    const double off = -near.coast.shore_km;
+    double high = near.dry_share > 0.0 ? near.dry_m : sea_m_;
+    if (off < near.coast.inland_km) {
+        const double own = near.dry_share > 0.0 ? smooth01(2.0 * off / near.coast.inland_km - 1.0) * smooth01(near.dry_share / 0.2) : 0.0;
+        high = sea_m_ + near.coast.land_m + (high - sea_m_ - near.coast.land_m) * own;
+    }
+    double shaped = 0.0, rough = 1.0;
+    const Vec3 aside = strayed(d);
+    if (shaped_at(aside, shaped, rough)) {
+        const double own = globe_height_local(grid_, elevation_, aside) + shaped;
+        high += shaped;
+        high += (own + shore_ease(aside, own) - high) * smooth01(fine_->reach_m(aside) / 16.0);
+    }
+    if (near.lake_near && near.lake.shore_km > lakes::kNoShoreKm) {
+        if (near.lake.shore_km > 0.0) return near.lake.level_m;
+        high = lake_rim_m(near.lake.level_m, -near.lake.shore_km, high + near.fill_m);
+    }
+    return std::max(high, sea_m_);
 }
 
 // The ground as the cells alone have it, before any lake. `smooth` is its height without the relief.

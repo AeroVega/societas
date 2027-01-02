@@ -161,6 +161,11 @@ bool in_lake(const LakeWater *water, const HexGrid &grid, const Vec3 &dir) {
     return water && !water->empty() && lake_cell(water, grid.cell_at(dir));
 }
 
+double lake_rim_m(double level_m, double off_km, double ground) {
+    if (ground >= level_m) return ground;
+    return std::max(ground, level_m + 0.1 - 9.0 * std::max(0.0, off_km - 1.5) - (level_m + 0.1 - ground) * smooth01((off_km - 7.0) / 6.0));
+}
+
 double lake_ground(const LakeShore &s, double ground, double smooth, double bank_km) {
     if (s.pan > 0.0) ground += (smooth - ground) * 0.94 * smooth01((s.pan - 0.25) / 0.45);
     if (s.shore_km <= lakes::kNoShoreKm) return ground;
@@ -171,13 +176,15 @@ double lake_ground(const LakeShore &s, double ground, double smooth, double bank
         return s.level_m - shelf - basin * smooth01(s.shore_km / 9.0);
     }
     const double off = -s.shore_km;
-    const double bank = smooth01(bank_km / 0.06);
+    // Low ground beside a lake that stands above it goes down to its own height by degrees, never as a pit. A river
+    // that runs by lower than the lake keeps its valley, and the more of one the lower it runs.
+    const double rim = lake_rim_m(s.level_m, off, ground);
+    const double bank = smooth01(bank_km / (0.06 + 0.018 * (rim - ground) * smooth01((off - 1.5) / 3.0)));
     const double beach = s.level_m + 0.1 + 0.05 * off +
                          bank * (lakes::kDryShoreM - 0.1 + 1.35 * std::min(off, 4.0));
-    if (bank < 1.0) ground = std::max(ground, (s.level_m + 0.1 + 0.05 * off) * (1.0 - bank) + ground * bank);
-    // Low ground beside a lake that stands above it goes down to its own height by degrees, never as a pit.
-    const double least = s.level_m + 0.1 - 9.0 * std::max(0.0, off - 1.5) - (s.level_m + 0.1 - ground) * smooth01((off - 7.0) / 6.0);
-    if (ground < s.level_m) ground += (std::max(ground, least) - ground) * bank;
+    if (bank < 1.0 && off < 4.5)
+        ground += std::max(0.0, s.level_m + 0.1 + 0.05 * off - ground) * (1.0 - bank) * (1.0 - smooth01((off - 1.5) / 3.0));
+    ground += (rim - ground) * bank;
     // Land that lies lower than the lake falls away only behind the shore flat, never at the water.
     // An island stands on the lake's bed: its hills rise from the water's height, not from the bed's.
     if (s.island > 0.0) ground += s.island * (std::max(ground, beach + 0.30 * std::max(0.0, ground - smooth)) - ground);

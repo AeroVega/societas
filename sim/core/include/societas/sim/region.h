@@ -140,6 +140,11 @@ struct ChannelSample {
     double fall_km = 0;
 };
 using ChannelQuery = std::function<ChannelSample(const Vec3 &)>;
+// How deep a river whose bed is laid at `bed_m` above the sea has cut below that height, metres. The higher the
+// bed, the higher what is left of it: water running down its bed runs down the ground.
+double channel_cut_m(double bed_m);
+// The bed that leaves the floor of its channel at `floor_m` above the sea.
+double bed_of_floor_m(double floor_m);
 
 // The land as it is drawn close up, and the only place that says so: the terrain tiles, the sites of
 // towns and the plots in them all ask here, so what is built stands on the ground that is seen.
@@ -178,6 +183,9 @@ public:
     Broad broad(const Vec3 &dir, BroadCursor &cursor) const;
     // Metres above the sea where something could stand; below 0 in the sea and in a lake.
     double standing_m(const Vec3 &dir) const;
+    // The country a river crosses, without its relief or the river: how high the land stands here as drawn, which
+    // can be hundreds of metres from what its cells say. A bed laid above it would be lifted off the ground.
+    double country_m(const Vec3 &dir) const;
     // Whether the sea or a lake lies here, without working out the land's relief.
     bool wet(const Vec3 &dir) const;
 

@@ -1,4 +1,4 @@
-# Settlement captures (--settlement-shots=<dir> --save=<path> [--stage=shots|survey|water|flight] [--views=<json>]
+# Settlement captures (--settlement-shots=<dir> --save=<path> [--stage=shots|survey|water|ground|flight] [--views=<json>]
 # [--group=<id>] [--film] [--graphics=0|1|2] [--advance=<years>] [--keep=<path>]): opens a save paused, runs it --advance years on
 # (and writes the later world to --keep), hides the interface, and
 #   --stage=shots   takes every view of a views file at 1920 x 1080. The same file against two builds
@@ -6,6 +6,8 @@
 #   --stage=survey  writes <dir>/sites.json: where every settlement is drawn, with its people, rank, roles,
 #                   water and climate, for choosing views and measuring how places are spread
 #   --stage=water   writes <dir>/water.json: river mouths, climbing rivers, lakes and towns where the water breaks (water_survey.gd)
+#   --stage=ground  writes <dir>/ground.json: how every place, road, river and harbour stands on the drawn land (ground_survey.gd);
+#                   with --group or --groups, visits those places too and counts the buildings the ground turned away
 #   --stage=flight  flies the camera route of PR #90 over --group (down from orbit to the streets, along
 #                   them, out and back round the detail thresholds) and writes <dir>/flight_<id>.csv, a frame
 #                   time a row; with --film, a fixed 16 frames a second is saved as pictures instead, and the
@@ -92,6 +94,8 @@ func run(main_node: Node, opts: Dictionary) -> int:
 				_plan(int(id))
 		"water":
 			load("res://scripts/water_survey.gd").new().run(main, dir)
+		"ground":
+			await load("res://scripts/ground_survey.gd").new().run(main, dir, String(opts.get("groups", "")), self)
 		"flight":
 			return await _flight(int(opts.get("group", "-1")), opts.has("film"))
 		_:
@@ -554,6 +558,7 @@ func _troubled(kind: String) -> int:
 
 # Weather opened for a community and held over a place, seen as the game itself frames the comparison.
 func _forecast_shot(v: Dictionary) -> void:
+	Game.settings.management = true   # the forecast belongs to the powers, which a watched world has put away
 	var tool := int(v["forecast"])
 	var id := int(v.get("for", -1))
 	if v.has("trouble"):

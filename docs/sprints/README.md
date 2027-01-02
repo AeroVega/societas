@@ -1,14 +1,26 @@
 # Sprint documents
 
-Completed sprint reports and capture archives are retired once their behavior lives in code and the current design docs. Current behavior is defined by the code; product direction is in the [design notes](../design-notes.md) and [roadmap](../../ROADMAP.md).
+Completed sprint reports and capture archives are retired once their behavior lives in code and the current design docs. Current behavior is defined by the code; product direction is in [the vision](../vision.md) and the [roadmap](../../ROADMAP.md).
 
-## Active plans and design libraries
+## The active plan
 
-- [Legendary biomes](legendary-biomes-plan.md): nine rare place concepts, endemic wildlife, and revised planet-level rarity for legendary beasts. Planning only; implementation waits for PR #133 and owner direction.
-- [Full technology web expansion](full-technology-web-plan.md): brainstorming from stone tools to modern civilization, building on existing phases. Planning only.
+- **[Simulation First](simulation-first.md)**: the audit, what stays, retires and is rebuilt, and the next pull requests. It follows [the vision](../vision.md), which decides where documents disagree.
+
+## Still useful as they are
+
+- [Society architecture and planetary scale](society-scale.md) measures the cost of keeping communities, their movement and their histories explicit.
 - [Let Life Unfold](let-life-unfold.md): the Age of Life as one continuous film, with timings, limits and what awaits the owner's judgement.
-- [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
+- [Simulation pace](simulation-pace.md): why simulation speed falls behind on large worlds and paths for keeping up.
+- [Performance optimization pass](performance-optimization-pass.md): Rounds 1–3 optimization notes and remaining CPU/rendering opportunities.
 
+## Plans and ideas of the earlier game
+
+None of these is active. They hold playtest evidence and ideas to draw on.
+
+- [Full technology web expansion](full-technology-web-plan.md): December 28 brainstorm, retained as historical design reference; no implementation authorized.
+- [Legendary biomes plan](legendary-biomes-plan.md): original rare-place and endemic-wildlife design, retained as historical reference; see the as-built report for current status.
+
+- [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
 - [December 29 blind playtest](december-29-blind-playtest-plan.md) sets out five sprints, starting with guided first steps.
 - [Answering the December 27 playtest](december-27-playtest-plan.md) covers five earlier sprints, starting with a trustworthy settlement decision.
 - [Answering the December 24 playtest](december-24-playtest-plan.md): completed work and earlier playtest evidence.
@@ -16,13 +28,16 @@ Completed sprint reports and capture archives are retired once their behavior li
 - [Engagement and retention](engagement-and-retention-ideas.md): local history playback and parked ideas for world cards and a history scrubber.
 - [Challenges and callings library](challenges-and-callings-library.md): candidate challenges and outcomes across eras.
 - [Acumen catalogue ideas](acumen-catalogue-ideas.md): callings, rites, institutions, missions, landmarks and instruments.
-- [Simulation pace](simulation-pace.md): why simulation speed falls behind on large worlds and paths for keeping up.
-- [Performance optimization pass](performance-optimization-pass.md): Rounds 1–3 optimization notes and remaining CPU/rendering opportunities.
 
-## Reports awaiting review
+## Reports on what is built
 
+Most were written for the earlier game and several still awaited Connie's verdict when the direction changed. What they say of the world, its look and its history holds. What they say of Mana, Acumen and decisions describes the retired management layer.
+
+- [Land, towns and roads that fit together](terrain-believability.md): the land at its true height close up, river beds that never rise, and one set of rules for where towns, roads and harbours can stand, with a survey that checks a whole world, matched pictures and what remains.
+- [Mountains at their true height, and rivers that run down](true-scale-mountains.md): the follow-up to the report above, with ranges that have real slopes at 1 to 1, the cause of most uphill rivers, the same surveys again, matched pictures from 1 to 1,900 km and the cost.
 - [The baseline](research-baseline.md) measures 30 worlds under the Phase 8 rules: where development stalls, a proposed scorecard, and what Connie is asked to decide.
 - [Farming, migration and the screening funnel](farming-migration-screening.md) tries two existing numbers on the research station: what changes, and whether it carries to the game's own planet.
+- [The Dawn of Peoples](dawn-of-peoples.md) is an experimental model of the first centuries, off in the game: people live from the ground they can walk to, part for five reasons that add up, settle over a generation and take up gardens only while they pay. It has a playable demonstration and a Level 8 study of 30 seeds.
 - [Before the Village](before-the-village.md) tries two rules for people without a village, alone and together: whether they settle too early, and whether only villages may divide.
 - [Buildings that show what happened to them](building-states.md) gives homes storm-torn, mending and patched models, and plans a larger library of building states.
 - [The Village Speaks](the-village-speaks.md) makes a village close up show its own condition, from plenty to flood and clean-up, with matched clips of one village, a blind viewing by models, costs and gaps.
@@ -55,9 +70,9 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 **Design pillar: if it matters to the player, the world should show it.** Give each player-facing mechanic a visible consequence. Never animate an event the simulation says did not happen. Ambient motion such as drying nets, a moored boat rocking or a lantern coming on can make a place feel lived in; movement that signals cargo, crossings, work or migration must follow real state. Text can give exact quantities, history or an accessible alternative, but should not be required to follow the action.
 
-Build substantial, reusable game systems while preserving Societas's defining rules: geography and history shape societies; people learn from their own experiences and contact; the player changes physical conditions rather than directly controlling or teaching inhabitants; and the world can develop in more than one valid direction.
+Build substantial, reusable systems while preserving Societas's defining rules: geography, history, culture and chance shape societies; people learn from their own experiences and contact; and the world can develop in more than one valid direction.
 
-Start each sprint from the then-current `main` and record its source commit, Windows build and saves in the report. Choose performance checks in proportion to the change and its likely impact on play; a full benchmark is not automatic sign-off for every sprint. Investigate a plausible, meaningful player-facing slowdown or regression, not a small difference around a number. There is no 60 fps or 1% low pass/fail threshold: for example, 59 versus 60 fps alone is not a reason to optimize or rerun. Consider visible stutter, responsiveness and measurement noise alongside frame rates, and report uncertainty and inherited problems. A fixed-step clip is evidence of visual readability, not smooth live play.
+Start each sprint from the then-current `simulation-first` and record its source commit, Windows build and saves in the report. Choose performance checks in proportion to the change and its likely impact on play; a full benchmark is not automatic sign-off for every sprint. Investigate a plausible, meaningful player-facing slowdown or regression, not a small difference around a number. There is no 60 fps or 1% low pass/fail threshold: for example, 59 versus 60 fps alone is not a reason to optimize or rerun. Consider visible stutter, responsiveness and measurement noise alongside frame rates, and report uncertainty and inherited problems. A fixed-step clip is evidence of visual readability, not smooth live play.
 
 When a comparison is useful, use a focused check first and match the save, camera, speed, preset and hardware. A fresh benchmark world grows differently under different simulation code, so to compare view code alone, give both builds the same DLL and load one save. Report the conditions and any new cost separately from inherited stutter; do not claim an inconclusive comparison as a pass or failure.
 

@@ -249,7 +249,7 @@ func _select(t: Dictionary, keep: int) -> void:
 	_sync_pace()
 	_list.visible = _has_rows
 	_sites.visible = _list.visible
-	_follow_button.visible = _has_rows and not main.state.society.flame.active
+	_follow_button.visible = _has_rows and main.managing() and not main.state.society.flame.active
 	if selected.is_empty():
 		_now.text = "" if t.open else "No measurable change in food production."
 		_now.visible = _now.text != ""

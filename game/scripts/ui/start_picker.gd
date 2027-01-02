@@ -72,6 +72,7 @@ func open(chosen := Vector3.ZERO) -> void:
 		var image := Image.create_from_data(MAP_WIDTH, MAP_HEIGHT, false, Image.FORMAT_RG8, bytes)
 		_floor_texture = ImageTexture.create_from_image(image)
 	main.globe.set_overlay(Globe.HARDSHIPS)
+	main._sync_cartography_mode()
 	_busy = false
 	var first: Dictionary = main.sim.start_reading(chosen) if chosen != Vector3.ZERO else main.sim.start_suggestion()
 	if first.is_empty():
@@ -89,6 +90,7 @@ func close() -> void:
 	main.globe.set_selected(-1)
 	main.globe.set_hardship_map(null, Vector3.ZERO, -2)
 	main.globe.set_overlay(_previous_overlay)
+	main._sync_cartography_mode()
 
 
 # Back to the lock list.
@@ -214,7 +216,8 @@ func _fill() -> void:
 		rows.sort_custom(func(a, b): return a["score"] > b["score"])
 		for row in rows.slice(0, 4):
 			_box.add_child(ShellPage.small("%s, %d%%: %s" % [row["short_name"], roundi(float(row["score"]) * 100.0), row["cause"]]))
-		_box.add_child(ShellPage.small("You begin with %.0f Mana. What the people reach pays %.1f times the usual here." % [float(r["opening_mana"]), float(r["mana_scale"])]))
+		if main.managing():
+			_box.add_child(ShellPage.small("You begin with %.0f Mana. What the people reach pays %.1f times the usual here." % [float(r["opening_mana"]), float(r["mana_scale"])]))
 	if r["passes"]:
 		_section("What they start with")
 		for b in r["begins"]:

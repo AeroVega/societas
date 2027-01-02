@@ -1,4 +1,5 @@
 #pragma once
+#include "societas/sim/record_archive.h"
 #include "societas/sim/challenges.h"
 #include "societas/sim/counting.h"
 #include <array>
@@ -1055,7 +1056,11 @@ struct Society {
     // command executes.
     PlayMode mode = PlayMode::Unchosen;
     ModesState play;
-    ModeRules rules() const { return mode_rules(mode); }
+    bool observing = false;  // watched, not managed (PlaytestAid::Observe): how the view is used, so neither saved nor hashed
+    // A watcher's experimental tools: rain, rivers, land and what it holds, free. Not saved and not hashed;
+    // what is done with them changes the world and is saved like any other act.
+    bool experimenting = false;
+    ModeRules rules() const { return mode_rules(mode, observing, experimenting); }
     bool free_play() const { return !rules().pays; }
     bool can_pay(double cost) const { return free_play() || mana >= cost - 1e-9; }
     double pay(double cost);  // takes the Mana (none in Sandbox); returns what was taken
@@ -1173,6 +1178,8 @@ struct Society {
     int32_t next_problem = 0;
     std::vector<RecordEntry> record;
     int32_t next_record = 0;
+    // What the record has let go, for reading only (sim/record_archive.h).
+    RecordArchive archive;
     // Mana from history: what has been earned once, and counts.
     uint32_t earned = 0;            // bits of kEarned*
     int32_t hard_times_survived = 0;
@@ -1311,6 +1318,9 @@ struct Society {
     // Living Resources (sim/living.h, save version 36): the wild ranges, the
     // first tamed of each kind, and (in the section) each group's kinds.
     living::State living;
+    dawn::State dawn;  // The Dawn of Peoples (sim/dawn.h): empty in every ordinary world
+    void save_dawn(ByteWriter &w) const;  // after everything else, and only in an experimental world
+    bool load_dawn(ByteReader &r, int cells);
     wildlife::State wildlife;  // Living ecology: the planet's animals, and people's dealings with them (sim/wildlife.h)
 
     double population() const;

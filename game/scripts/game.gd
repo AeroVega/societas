@@ -28,6 +28,9 @@ const PAUSE_EVENTS := [
 ]
 const ATTENTION_SCALED := 2  # News That Scales: Attention::Problems (scaled to the world)
 const ATTENTION_DEFAULT := ATTENTION_SCALED
+# What may stop time in a world that is not managed (settings.watch_stops): nothing unless chosen.
+const WATCH_STOPS := ["Never", "Turning points", "Crises and warnings"]
+const WATCH_STOP_LEVELS := [0, 1, 2]  # the core's Attention for each
 const VIEW_SETTINGS := ["show_sun", "show_moon", "show_clouds", "show_labels", "show_routes"]
 const DEV_SETTINGS := ["developer_mode", "dev_readout", "dev_raw_cells", "dev_engine_ranges", "dev_uncapped", "dev_no_stops"]
 
@@ -72,8 +75,16 @@ var settings := {
 	"show_clouds": true,
 	"show_labels": true,
 	"show_routes": true,
+	# Cartography: flat 2D Equal Earth ("flat") or 3D globe ("globe") for thematic layers,
+	# and minimum thematic camera distance in planet radii (only True colour zooms to street level).
+	"thematic_projection": "flat",
+	"thematic_min_dist": CameraRig.THEMATIC_MIN_DIST,
 	# Part 2 (sprint 6, News That Scales): scaled by default, with per-kind overrides.
-	"attention": ATTENTION_DEFAULT,
+	"attention": ATTENTION_DEFAULT,  # under the management layer
+	"watch_stops": 0,               # otherwise (WATCH_STOPS)
+	# Simulation First (January 1, 2027): the world is watched. On, this brings back the management layer that
+	# direction retired: Mana, Acumen, powers and prices in Chronicles, challenges, the Flame (main.gd, managing).
+	"management": false,
 	"news_overrides": {},  # kind (int) -> 1 (Always) or 2 (Never); omitted is 0 (Auto)
 	# Sprint 12: graphics quality (GraphicsQuality.NAMES; High is the game as before).
 	"graphics": 2,
@@ -276,8 +287,14 @@ func load_settings() -> void:
 	settings.minimaps_shown = bool(cfg.get_value("interface", "minimaps_shown", settings.minimaps_shown))
 	for key in VIEW_SETTINGS:
 		settings[key] = bool(cfg.get_value("view", key, settings[key]))
+	var proj := String(cfg.get_value("view", "thematic_projection", settings.thematic_projection))
+	settings.thematic_projection = proj if proj in ["flat", "globe"] else "flat"
+	settings.thematic_min_dist = clampf(float(cfg.get_value("view", "thematic_min_dist", settings.thematic_min_dist)),
+		CameraRig.THEMATIC_MIN_FLOOR, CameraRig.THEMATIC_MIN_CEIL)
 	var attention := int(cfg.get_value("game", "attention", ATTENTION_DEFAULT))
 	settings.attention = attention if (attention >= 0 and attention <= 3) else ATTENTION_DEFAULT
+	settings.watch_stops = clampi(int(cfg.get_value("game", "watch_stops", 0)), 0, WATCH_STOPS.size() - 1)
+	settings.management = bool(cfg.get_value("game", "management", settings.management))
 	var overrides = cfg.get_value("game", "news_overrides", {})
 	var clean_overrides := {}
 	if overrides is Dictionary:
@@ -323,8 +340,12 @@ func save_settings() -> void:
 	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)
 	for key in VIEW_SETTINGS:
 		cfg.set_value("view", key, settings[key])
+	cfg.set_value("view", "thematic_projection", settings.thematic_projection)
+	cfg.set_value("view", "thematic_min_dist", settings.thematic_min_dist)
 	cfg.set_value("game", "attention", settings.attention)
+	cfg.set_value("game", "watch_stops", settings.watch_stops)
 	cfg.set_value("game", "news_overrides", settings.news_overrides)
+	cfg.set_value("game", "management", settings.management)
 	cfg.set_value("display", "graphics", settings.graphics)
 	cfg.set_value("game", "earth_years", settings.earth_years)
 	cfg.set_value("controls", "preset", settings.controls_preset)

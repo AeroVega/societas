@@ -307,6 +307,11 @@ public:
     // yields (derived from saved state; rebuilt at the commit and on load).
     const SocietyWorld &society_world() const { return society_world_; }
     SocietyWorld &society_world_mut() { return society_world_; }
+    // The Dawn of Peoples (sim/dawn.h): makes this an experimental world, for good. Only a research run or the
+    // development demonstration asks for it, and only before the people's first season: false, and nothing changes, else.
+    bool begin_dawn(const dawn::Rules &rules);
+    void trace_dawn() { society_.dawn.trace = true; }  // research only: keep how each community weighed leaving
+    bool experimental() const { return society_.dawn.on(); }
     // Sprint 11 (tests and the walkthrough's saves): storms close every sea crossing for `years`.
     void storm_the_sea(double years) { close_the_sea(society_, era_years_ + years); bump_society_serial(); }
     // What the view draws of the society (texture G and the rivers), brought
@@ -447,7 +452,8 @@ public:
     // 67: legendary biomes (sim/wonders.h).
     // 68: the technology web's Phase 6: practice sets wider than a word, loans, keepers and legitimacy.
     // 71: why each village's steamers lie idle (70, the same phase before release, still loads).
-    static constexpr uint32_t kSaveVersion = 71;
+    // 72: what the record let go (sim/record_archive.h).
+    static constexpr uint32_t kSaveVersion = 72;
     // The oldest version that still loads. 64: land carved by its rivers, and one way water runs over it; an
     // older world's towns stand on rivers this version would not draw.
     static constexpr uint32_t kOldestSaveVersion = 64;

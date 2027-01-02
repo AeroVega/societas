@@ -22,7 +22,9 @@ const PAGES := {
 	"plan": preload("res://scripts/ui/shell/plan_page.gd"),
 	"generations": preload("res://scripts/ui/shell/generations_page.gd"),
 	"report": preload("res://scripts/ui/shell/report_page.gd"),
+	"atlas": preload("res://scripts/ui/shell/atlas_page.gd"),
 }
+const WATCH_PAGE := preload("res://scripts/ui/shell/world_watch_page.gd")   # the "world" page of a world that is watched
 const HOMES := ["build", "world"]   # where a trail starts, before the age of life and after it
 const BAR := 56.0
 const WIDTH := 432.0
@@ -31,6 +33,9 @@ const TRAIL_MAX := 16
 const STOP_RESULT := 7            # StopCause (sim/simulation.h)
 const REBUILD_MS := 900          # a page follows running time about once a second
 const GUARD_MS := 400            # a press this soon after another button came under the pointer was meant for the last one
+# How far the whole planet, a region and a place are seen from (globe radii; km for the last).
+const PLANET := 2.2
+const REGION := 0.045
 const COMPACT := 1360.0          # narrower than this, the bar's secondary buttons lose their words
 
 var main: Node
@@ -78,11 +83,15 @@ var _acumen: Label
 var _gen: Button
 var _powers: Button
 var _record: Button
+var _atlas: Button
 var _world: Button
 var _layers: Button
 var _build: Button
 var _commit: Button
 var _free: Label
+var _scales: HBoxContainer        # Planet, Region, Place: the three heights a world is watched from
+var _scale_shown := -1
+var _managed := false             # the management layer, as the pages on view were built
 var _tabs: HBoxContainer
 var _workspace: PanelContainer
 var _back: Button
@@ -150,6 +159,17 @@ func _build_bar() -> void:
 	_free = ShellTheme.label("Everything is free", ShellTheme.SMALL, ShellTheme.MUTED, null, false)
 	_free.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_left.add_child(_free)
+	_scales = HBoxContainer.new()
+	_scales.add_theme_constant_override("separation", 2)
+	_scales.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_left.add_child(_scales)
+	for s in [["Planet", "The whole world from orbit"], ["Region", "The country below: its coasts, rivers, towns and the ways between them"],
+			["Place", "Down to the settlement on view, or the nearest"]]:
+		var at := _scales.get_child_count()
+		var b := ShellTheme.button(s[0], func(): go_scale(at))
+		b.toggle_mode = true
+		b.tooltip_text = s[1]
+		_scales.add_child(b)
 	_layers = _bar_button("layers", "Map layers", func(): main.ui.layers.toggle(), _left)
 	Controls.tip(_layers, "What the map shows: climate, peoples, trade, names ({toggle_minimaps})")
 	_layers.toggle_mode = true
@@ -180,6 +200,9 @@ func _build_bar() -> void:
 	_record = _bar_button("record", "Record", func(): main.toggle_history())
 	Controls.tip(_record, "The record ({record}): what happened, and why")
 	_record.toggle_mode = true
+	_atlas = _bar_button("atlas", "Atlas", func(): main.toggle_atlas())
+	Controls.tip(_atlas, "Historical Atlas ({atlas}): origins, migrations, lineages and timeline")
+	_atlas.toggle_mode = true
 	_end_slot = HBoxContainer.new()
 	_end_slot.add_theme_constant_override("separation", 6)
 	_end_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -304,8 +327,15 @@ func sync(state: Dictionary) -> void:
 		people = now
 		reset()
 		_arrive()
+	if main.managing() != _managed:   # the layer came or went while the world was open: its pages go with it
+		_managed = main.managing()
+		if people:
+			_sync_sig = []
+			main.set_tool(-1)
+			close()
+			open("world", {})
 	var sync_sig := [int(state.get("version", -1)), int(state.get("planet_serial", -1)),
-		bool(state.get("paused", false)), bool(state.get("busy", false)), now, main.play_mode(), main.in_ages()]
+		bool(state.get("paused", false)), bool(state.get("busy", false)), now, main.play_mode(), main.in_ages(), main.free_play()]
 	if sync_sig == _sync_sig:
 		return
 	_sync_sig = sync_sig
@@ -326,16 +356,17 @@ func sync(state: Dictionary) -> void:
 # Before and after the age of life the bar offers different things to do.
 func _arrive() -> void:
 	_build.visible = not people
-	for c in [_world, _powers, _gen, _record]:
+	for c in [_world, _powers, _gen, _record, _atlas, _scales]:
 		c.visible = people
 	main.ui.layers.set_part(people)
 
 
 # The first look at a world with people in it, once the film and the choice of a mode are over.
 func welcome() -> void:
-	if people and not _welcomed and not main.curated_booting and main.play_mode() != 0 and not main.name_dialog.is_open and not main.journey.playing:
+	if people and not _welcomed and not main.curated_booting and main.play_mode() != 0 and not main.name_dialog.is_open and not main.journey.playing \
+			and int(main.state.get("planet_serial", -1)) == main._planet_wanted:   # not the world before, while another loads
 		_welcomed = true
-		if _trail.is_empty() and (main.free_play() or Game.settings.guide_people < 0 or Game.settings.guide_paused):
+		if _trail.is_empty() and (main.sandbox_world() or Game.settings.guide_people < 0 or Game.settings.guide_paused):
 			open("world", {})
 
 
@@ -359,13 +390,18 @@ func _sync_bar(so: Dictionary) -> void:
 	var mode: int = main.play_mode()
 	var ages: bool = main.in_ages()
 	_mode.text = ["Age of life", "Sandbox", "Chronicles"][clampi(mode, 0, 2)] if people else ("The age of life" if ages else "Worldbuilding")
+	if people and main.experimenting:
+		_mode.text += " · experimenting"
 	# Within an age no time passes: its own band says so, and holds the way on.
 	main.ui.time_row.visible = not ages
 	_commit.visible = not people and not ages
-	var pays: bool = people and not main.free_play()
+	var pays: bool = people and not main.free_play() and main.managing()
 	(_mana.get_parent() as Control).visible = pays
 	(_acumen.get_parent() as Control).visible = pays
-	_free.visible = people and not pays
+	_free.visible = people and main.sandbox_world()
+	_powers.visible = people and main.can_shape()
+	_scales.visible = people and not main.managing()
+	_world.tooltip_text = "Who needs help, the peoples, and what you can take on" if main.managing() else "What shaped this world, places to visit and its peoples"
 	if not people:
 		_commit.disabled = main.state.get("busy", false)
 		return
@@ -434,6 +470,63 @@ func show_powers(on: bool) -> void:
 		close_panel("powers")
 
 
+# --- Watching: how high the view stands --------------------------------------------------------------
+
+# 0 the planet, 1 a region, 2 a place.
+func scale_now() -> int:
+	var d: float = main.view_dist() if main.flat_map_active() else main.rig.destination_dist()
+	if main.is_thematic():
+		return 0 if d > 0.5 else 1
+	return 0 if d > 0.5 else (1 if d * _planet_km() > 12.0 else 2)
+
+
+func _planet_km() -> float:
+	return maxf(float(main.state.get("params", {}).get("radius_km", 6371.0)), 1.0)
+
+
+# To the planet, the region or the place that is on view: what the open page is about, else what is under the
+# eye, else the nearest people. Descending to Place explicitly returns to True colour for ground exploration.
+func go_scale(to: int) -> void:
+	_scale_shown = -1
+	var g: Dictionary = main.sim.get_group(place_shown()) if place_shown() >= 0 else {}
+	var eye: Vector3 = main.view_target_dir().normalized() if main.flat_map_active() else main.rig.destination().normalized()
+	if g.is_empty() and (to == 2 or not main.sim.knows_place(eye)):
+		var best := -2.0
+		for other in main.groups():
+			var near := (other["direction"] as Vector3).dot(eye)
+			if near > best:
+				best = near
+				g = other
+	if to == 2:
+		if main.is_thematic():
+			main.set_overlay(0)
+			main.ui.flash("True colour — descending to %s" % (name_of(g) if not g.is_empty() else "the ground"))
+		if g.is_empty():
+			main.travel.to_land(eye)
+		else:
+			main.travel.to_town(g)
+	else:
+		var target_d := PLANET if to == 0 else (maxf(REGION, main.rig.thematic_min_dist) if main.is_thematic() else REGION)
+		main.travel.over(g["direction"] if not g.is_empty() else eye, target_d)
+
+
+func _sync_scale() -> void:
+	if not _scales.visible:
+		return
+	var thematic: bool = main.is_thematic()
+	var place_btn := _scales.get_child(2) as Button
+	var want_tip := "Switch to True colour and descend to the settlement on view, or the nearest" if thematic \
+		else "Down to the settlement on view, or the nearest"
+	if place_btn.tooltip_text != want_tip:
+		place_btn.tooltip_text = want_tip
+	var now := scale_now()
+	if now == _scale_shown:
+		return
+	_scale_shown = now
+	for i in _scales.get_child_count():
+		(_scales.get_child(i) as Button).set_pressed_no_signal(i == now)
+
+
 # --- The trail ------------------------------------------------------------------------------------
 
 func toggle(page: String) -> void:
@@ -446,6 +539,8 @@ func toggle(page: String) -> void:
 
 # A page that holds one of the longer tools (Part2Hud.PANELS): the Flame, Acumen, the Record, the powers.
 func open_panel(id: String, how := "push") -> void:
+	if not main.panel_open_to_player(id):
+		return
 	if not panel_open(id):
 		open("panel", {"panel": id}, how)
 
@@ -497,7 +592,7 @@ func open(page: String, args: Dictionary, how := "push") -> void:
 
 # The same subject: a drawn path or a planned price may differ.
 static func _same(a: Dictionary, b: Dictionary) -> bool:
-	for k in ["group", "a", "b", "direction", "panel", "section", "cell", "people"]:
+	for k in ["group", "a", "b", "direction", "panel", "section", "cell", "people", "kind", "id"]:
 		if a.get(k) != b.get(k):
 			return false
 	return a.has("plan") == b.has("plan") and a.get("note", {}) == b.get("note", {}) and (not a.has("plan") or a["plan"].get("name") == b["plan"].get("name"))
@@ -604,7 +699,7 @@ func _show_top() -> void:
 	_leave_page()
 	_fit = true
 	main.travel.forget()
-	_page = PAGES[top["page"]].new()
+	_page = (WATCH_PAGE if top["page"] == "world" and not main.managing() else PAGES[top["page"]]).new()
 	_page.opened = top["opened"]
 	_page.setup(self, top["args"])
 	_body.add_child(_page)
@@ -774,6 +869,8 @@ func _title_of(step: Dictionary) -> String:
 			var pr: PackedStringArray = SocietyLegend.rules().get("practices", PackedStringArray())
 			var idx := int(a.get("practice", -1))
 			return Game.sentence(String(pr[idx])) if idx >= 0 and idx < pr.size() else "What they know"
+		"atlas":
+			return "Historical Atlas"
 	return "Generations"
 
 
@@ -810,6 +907,15 @@ func select_land(direction: Vector3) -> void:
 
 func open_people(id: int) -> void:
 	open("people", {"people": id})
+
+
+func open_atlas(kind := "", id: Variant = -1, how := "push") -> void:
+	var valid_ref := ((typeof(id) == TYPE_STRING or typeof(id) == TYPE_STRING_NAME) and String(id) != "") if kind == "ruin" else (typeof(id) == TYPE_INT and int(id) >= 0)
+	if showing() == "atlas" and _page != null and _page.has_method("select_subject") and kind != "" and valid_ref:
+		_page.select_subject(kind, id, true)
+		return
+	main.close_open_panel()
+	open("atlas", {"kind": kind, "id": id}, how)
 
 
 # The settlement whose page is open (its group's id), or -1.
@@ -866,6 +972,8 @@ func visit_change(c: Dictionary) -> void:
 # --- The view, kept and put back --------------------------------------------------------------------
 
 func pose() -> Dictionary:
+	if main.flat_map_active():
+		return {"at": main.flat_map.destination_dir(), "dist": main.flat_map.destination_dist(), "heading": 0.0, "tilt": 0.0, "side": 0.0, "held": false}
 	var rig: CameraRig = main.rig   # where it is going, not where it is
 	return {"at": rig.destination(), "dist": rig.destination_dist(), "heading": rig.destination_heading(), "tilt": rig.destination_tilt(), "side": rig.side_goal, "held": rig.held}
 
@@ -884,8 +992,11 @@ func restore_pose(p: Dictionary) -> void:
 		return
 	if _same_view(p):
 		return
-	var rig: CameraRig = main.rig
 	main.travel.forget()
+	if main.flat_map_active():
+		main.flat_map.fly_to(p["at"], float(p["dist"]))
+		return
+	var rig: CameraRig = main.rig
 	rig.fly_to(p["at"], float(p["dist"]), -1.0, float(p["side"]))
 	rig.held = p["held"]
 	rig.turn_to(float(p["heading"]), float(p["tilt"]))   # part of the flight: whatever breaks it off ends the turning too
@@ -1085,6 +1196,7 @@ func _process(_delta: float) -> void:
 					_rebuild()
 	if _lit.size() >= 2 and _ground_key() != _lit_key and not main.rig.flying():
 		_light(_lit)
+	_sync_scale()
 	_place()
 	main._prof("shell_frame", t0)
 
@@ -1104,7 +1216,7 @@ func _place() -> void:
 	var flash: Label = main.ui._flash
 	var base_w: float = _page.preferred_width() if want else 0.0
 	var pkey := [
-		width, height, people, free_now, showing(), powers_shown(), panel_open("record"),
+		width, height, people, free_now, main.managing(), showing(), powers_shown(), panel_open("record"),
 		layers.is_open, layers.visible, layers.size.x, layers.size.y,
 		main.outliner.visible, main.outliner.size.x, main.outliner.size.y,
 		ledger, picking, want, _workspace.visible, _workspace.has_meta("ui_motion_closing"),
@@ -1121,7 +1233,7 @@ func _place() -> void:
 		return
 	_place_key = pkey
 	var compact := width < COMPACT
-	for b in [_world, _powers, _record, _layers, _build]:
+	for b in [_world, _powers, _record, _atlas, _layers, _build]:
 		var words: Label = (b.get_child(0) as HBoxContainer).get_child(1)
 		if words.visible == compact:
 			words.visible = not compact
@@ -1136,9 +1248,12 @@ func _place() -> void:
 		if main.ui._clock.text != want_clk:
 			main.ui._clock.text = want_clk
 	_mode.visible = width >= 1400.0 or not people or free_now   # Sandbox has no purses to show
-	_free.visible = people and free_now and width >= 1500.0
+	_free.visible = people and main.sandbox_world() and width >= 1500.0
+	# A watcher lets years pass from the time bar; so does a narrow Sandbox, where the three heights take the room.
+	_gen.visible = people and (main.managing() or (main.sandbox_world() and width >= 1500.0))
 	_powers.set_pressed_no_signal(powers_shown())
 	_record.set_pressed_no_signal(panel_open("record"))
+	_atlas.set_pressed_no_signal(showing() == "atlas")
 	_world.set_pressed_no_signal(showing() == "world")
 	_build.set_pressed_no_signal(showing() == "build")
 	_layers.set_pressed_no_signal(layers.is_open)
@@ -1269,8 +1384,8 @@ class MapMarks extends Control:
 			all = all + [come]
 		# What is being followed carries its own words: a ring it stands in stays away.
 		var moving := Vector2.INF
-		if come.get("bare", false) and not main.rig.behind(come["at"].call()):
-			moving = main.rig.screen_point(come["at"].call())
+		if come.get("bare", false) and not main.is_point_behind(come["at"].call()):
+			moving = main.point_on_screen(come["at"].call())
 		for m in all:
 			var at := Vector3.ZERO
 			if m.has("at"):
@@ -1281,16 +1396,16 @@ class MapMarks extends Control:
 					continue
 				at = shell.site_of(g)
 				# Keep the locator through the descent, including delayed or rejected layouts.
-				if main.rig.held and not main.rig.flying() and come.get("group", -1) == g.id \
+				if not main.flat_map_active() and main.rig.held and not main.rig.flying() and come.get("group", -1) == g.id \
 						and main.rig.eye().distance_to(at) * main.travel._planet_km() < 0.08 \
 						and main.society_view.places.shelter_drawn(g.id):
 					continue
 			else:
 				var there: Vector3 = m["where"].call() if m.has("where") else m["direction"]
-				at = main.rig.surface_at(there.normalized())
-			if at == Vector3.ZERO or main.rig.behind(at):
+				at = there.normalized() if main.flat_map_active() else main.rig.surface_at(there.normalized())
+			if at == Vector3.ZERO or main.is_point_behind(at):
 				continue
-			var p: Vector2 = main.rig.screen_point(at)
+			var p: Vector2 = main.point_on_screen(at)
 			if not Rect2(Vector2.ZERO, size).grow(40.0).has_point(p):
 				continue
 			if not m.has("bare") and p.distance_to(moving) < 90.0:

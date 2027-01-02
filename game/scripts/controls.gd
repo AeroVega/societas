@@ -59,6 +59,7 @@ const _TOOL_OPTIONS := [
 const _VIEWS := [
 	["map_view_next", "Views and panels", "Next map view", ["V"], []],
 	["map_view_prev", "Views and panels", "Previous map view", ["Shift+V"], []],
+	["toggle_map_projection", "Views and panels", "Switch thematic map between flat 2D map and 3D globe", ["C"], []],
 ]
 const _PANELS := [
 	["toggle_sun", "Views and panels", "Show or hide the sun", ["Shift+S"], []],
@@ -67,6 +68,7 @@ const _PANELS := [
 	["toggle_day_night", "Views and panels", "Day-night shading", ["N"], []],
 	["help", "Views and panels", "Help: every control", ["F1", "H"], []],
 	["record", "Views and panels", "The record (age of life)", ["F2", "Y"], []],
+	["atlas", "Views and panels", "Historical Atlas: origins, migrations and lineages (age of life)", ["M"], []],
 	["chronicles", "Views and panels", "The chronicles (age of life)", ["F3", "L"], []],
 	["ledger", "Views and panels", "The ledger: peoples, places, trade, knowledge (age of life)", ["F8", "K"], []],
 	["flame", "Views and panels", "Carry the flame (age of life)", ["F4", "B"], []],

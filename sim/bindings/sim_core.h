@@ -288,9 +288,14 @@ public:
     godot::Dictionary get_rivers() const;
     // The record of crises and interventions, and the dials over time.
     godot::Array get_record() const;
+    godot::Dictionary get_chronicle(const godot::Dictionary &query) const;
+    godot::Dictionary get_record_story(int id) const;
+    godot::Dictionary record_entry(const societas::RecordEntry &e) const;
     godot::Array get_news_feed() const;
     godot::Array get_weather_traces() const;
     godot::Dictionary get_scores() const;
+    // The experimental model of early peoples, for its playtest panel (sim_dawn.cpp). {on: false} in any other world.
+    godot::Dictionary get_dawn_view(const godot::Vector3 &near, double since = -1.0, int most = 8) const;
     // Sprint 11: on demand, not in every state: open routes that carried at least `min_carried` a
     // year (0: all), and closed ones on the map for a while (with `with_closed`; else only by sea).
     godot::Array get_trade_routes(double min_carried = 0.0, bool with_closed = true) const;
@@ -300,6 +305,8 @@ public:
     godot::Dictionary get_census() const;
     godot::Array get_industry_lines() const;
     godot::Dictionary get_atlas() const;
+    godot::Dictionary get_historical_atlas_index() const;
+    godot::Dictionary get_historical_atlas_subject(const godot::String &kind, const godot::Variant &id) const;
     // Planetwide sprint: the routes (as get_trade_routes(0, true)) and the pairs of villages
     // they join, which the view drew and laid out from: {routes, pairs: {key: {a, b, sea,
     // routes, path, wet, modes, open, traffic, main_good, main_amount, sig, wet_first,
@@ -394,6 +401,10 @@ public:
     godot::Dictionary build_river_geometry(int64_t serial, double planet_km, const godot::Vector3 &cam_target,
                                            double window_km);
     godot::Dictionary survey_rivers() const;
+    godot::Dictionary survey_ground() const;  // (ground_survey.cpp)
+    // Where a harbour lies for a place at `from` whose sea is towards `sea` (sim/shore_site.h). Empty: nowhere.
+    godot::Dictionary find_shore(const godot::Vector3 &from, const godot::Vector3 &sea) const;
+    static double close_relief();  // how many times its height the land is drawn close up (buildable::kCloseRelief)
     godot::Array waterfalls_near(const godot::Vector3 &dir, double within_km) const;
     godot::Dictionary dry_bed(const godot::PackedVector3Array &districts, double flow_km3) const;
     godot::Dictionary prepare_river_gpu_window(const godot::Vector3 &cam_target, double planet_km,
@@ -892,4 +903,6 @@ private:
     mutable godot::Array cached_deposits_;
     mutable uint64_t cache_rpop_key_ = 0;
     mutable godot::PackedByteArray cached_rpop_;
+    mutable uint64_t cache_atlas_index_key_ = 0;
+    mutable godot::Dictionary cached_atlas_index_;
 };

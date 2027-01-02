@@ -1,5 +1,7 @@
 # What would you save?
 
+> **Retired direction.** On January 1, 2027 Societas became an explorable alternate-history simulator ([vision](vision.md)). Promises, Carry the Flame, the Third Path, the Spare Bowl and Acumen, which this page describes, are no longer goals. It is kept as the evidence of what was built and learned, and because its code still runs behind a setting.
+
 ## Creative review, December 11, 2026
 
 Societas has a strong premise hiding inside its weakest instruction. The README asks the player to lean back until something big happens. But deciding what counts as big is the best part of being a god. A band abandoning a fishing ground might be the most important event on the planet to the person who spent three winters trying to keep it there.

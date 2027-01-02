@@ -12,6 +12,7 @@
 #include "societas/grid/hex_grid.h"
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/culture.h"
+#include "societas/sim/dawn.h"
 #include "societas/sim/economy.h"
 #include "societas/sim/mobility.h"
 #include "societas/sim/wildlife.h"
@@ -231,7 +232,8 @@ struct Survival {
     bool load(ByteReader &r, int cells);
 };
 
-// Research only. Like ResearchRules, local to this run and never serialized.
+// Research only: like ResearchRules, local to this run and never serialized. An experimental world (sim/dawn.h)
+// uses it for its gardens, and saves it.
 struct Plots {
     Way alternative = Way::Foraging;
     double share = 0.0, skill = 0.0;
@@ -243,6 +245,7 @@ struct Plots {
 struct Group {
     Plots plots;
     mobility::Rounds rounds;  // research only, never serialized
+    dawn::Life life;  // experimental worlds only (sim/dawn.h), saved in a section of their own
     int32_t id = 0;
     int32_t cell = -1;
     int32_t parent = -1;     // the group it came from (-1: the first bands)

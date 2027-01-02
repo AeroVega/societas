@@ -13,10 +13,12 @@ var _featured_record := -1          # record unified into the top Done card, so 
 
 
 func title() -> String:
-	return "Generations"
+	return "Generations" if main.managing() else "Let years pass"
 
 
 func subtitle() -> String:
+	if main.observing():
+		return "The whole simulation runs ahead, and then tells what changed"
 	return "What you changed, how it came out, and what that earns" if _earned() else "What you changed, how it came out, and Time Jump"
 
 
@@ -56,7 +58,8 @@ func build() -> void:
 		_passing(j)
 		return
 	_standing(j)
-	_followed()
+	if main.can_shape():
+		_followed()
 	if float(j.get("report_from", -1.0)) >= 0.0:
 		section("The last generation").add_child(link_row("What changed, year %d to %d" % [Game.part2_year(float(j["report_from"])), Game.part2_year(float(j["report_years"]))],
 			"%s people then, %s after" % [Part2Hud.num(float(j["people_before"])), Part2Hud.num(float(j["people_after"]))], "Report", func(): shell.open("report", {}), ShellTheme.ACCENT))
@@ -113,7 +116,7 @@ func _standing(j: Dictionary) -> void:
 			box.add_child(small("Live time runs at up to 1 year a second. Jump 10, 30 or 100 years whenever you like."))
 		elif String(j.get("why", "")) != "":
 			box.add_child(small(String(j.get("why", ""))))
-		if society().get("watches", []).is_empty():
+		if society().get("watches", []).is_empty() and main.can_shape():
 			box.add_child(small("Whatever you do at a place is followed here until it shows whether it met its goal."))
 		return
 	if j.get("can", false):

@@ -25,6 +25,7 @@
 #include <godot_cpp/variant/vector2i.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
+#include "atlas_ruin_key.h"
 #include "societas/sim/region.h"
 #include "societas/sim/sim_runner.h"
 #include "societas/terrain/road_line.h"

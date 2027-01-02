@@ -100,9 +100,11 @@ const NEAR_PUBLISH_MS := 500
 const PLAN_PER_M := 0.12
 const PLACE_SCALE := SceneryAssets.KM_PER_M / PLAN_PER_M
 const DRY_MIN_M := 1.5              # land is where the drawn ground stands this far above the sea
+const BEACH_MIN_M := 0.4            # what belongs on a beach (boats, a boathouse, nets) needs only to be clear of the waves
+const BEACH_MOST := 12.0            # how far up a beach a harbour's buildings may stand, in layout units (100 m)
 const ROW_CLAIM := 0.5             # the share of its world box a street home claims (see _on_land)
 const TREE_SINK_M := 0.3            # a tree's origin below the ground, in model metres (SceneryView._add's sink)
-# Close up the relief is drawn exaggerated, and a model stands on the land as drawn. Nothing but a tree
+# A model stands on the land as drawn, which close up is the land's true shape. Nothing but a tree
 # stands where the drawn ground under it climbs more than MAX_GRADE (rise over its footprint's diagonal;
 # sim_places_view.cpp's kSiteMaxGrade keeps whole yards to it too). A building is then made level: its
 # floor at the uphill ground, PLINTH_TOP_M into it, on a plinth of packed earth that reaches PLINTH_FOOT_M
@@ -166,6 +168,7 @@ const ARID_BIOMES := [5, 6, 10, 11]     # the deserts and shrubland: reed boats
 # ground drawn later.
 static var log_placements := false
 static var placement_log: Array = []
+static var refused_log: Array = []   # what the ground turned away in the same time: [key, why, direction]
 static var _log_lock := Mutex.new()
 var main: Node
 var view: Node                      # the society view
@@ -2339,11 +2342,6 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 		_ctx.activity[entry.group.id] = entry.activity
 	if landings.is_empty():
 		return
-	# Try parallel approaches around a river mouth. A quay needs dry
-	# ground on the landward side and enough room to clear the channel.
-	const COAST_PROBES := 48
-	const COAST_OFFSETS_KM := [0.0, -0.18, 0.18, -0.5, 0.5, -1.0, 1.0, -1.8, 1.8, -3.0, 3.0]
-	const STEEP_M := 26.0  # drawn metres the ground may climb in the first 90 m from a harbour's water
 	var known: Array = _ctx.known
 	for key in landings:
 		if _interrupted():
@@ -2352,42 +2350,15 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 		var g: Dictionary = by_id.get(e.group_id, {})
 		var start: Vector3 = _site_of(g) if not g.is_empty() else e.land
 		var sea: Vector3 = e.sea
-		var across := start.cross(sea).normalized()
-		var shore := Vector3.ZERO
-		var climb := INF     # of the lowest shore found: a harbour lies on a beach, not under a cliff
-		for km: float in COAST_OFFSETS_KM:
-			var offset := across * (km / _planet_km)
-			var dirs := PackedVector3Array()
-			for i in COAST_PROBES:
-				dirs.append((start.slerp(sea, float(i) / (COAST_PROBES - 1)) + offset).normalized())
-			var dry := _dry_points(dirs, -DRY_MIN_M)
-			for i in range(1, COAST_PROBES):
-				if dry[i - 1] == 0 or dry[i] == 1:
-					continue
-				var bank := dirs[i - 1]
-				var offshore := dirs[i]
-				for step in 15:
-					var mid := (bank + offshore).normalized()
-					if _dry_points(PackedVector3Array([mid]), -DRY_MIN_M)[0]:
-						bank = mid
-					else:
-						offshore = mid
-				var approach := bank.slerp(dirs[0], minf(1.0, 0.04 / maxf(bank.angle_to(dirs[0]) * _planet_km, 0.04)))
-				if float(_ctx.sim.river_clearance(bank)) >= 0.025 and float(_ctx.sim.river_clearance(approach)) >= 0.025:
-					var behind := bank.slerp(dirs[0], minf(1.0, 0.09 / maxf(bank.angle_to(dirs[0]) * _planet_km, 0.09)))
-					var rise: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], PackedVector3Array([bank, behind]), _ctx.exag, true)
-					var up_m := (rise[1].length() - rise[0].length()) * _planet_km * 1000.0 if rise.size() == 2 else 0.0
-					if up_m < climb:
-						climb = up_m
-						shore = bank
-				break
-			if climb < STEEP_M:
-				break
-		if shore == Vector3.ZERO:
+		# A beach with open water before it and no cliff behind, along the coast if need be (sim/shore_site.h).
+		var found: Dictionary = _ctx.sim.find_shore(start, sea)
+		if found.is_empty():
 			continue
+		var shore: Vector3 = found["at"]
 		var f := RegionView.frame_at(shore)
-		var to_sea: Vector3 = (e["sea"] as Vector3) - shore
-		var toward := Vector2(to_sea.dot(f[2]), to_sea.dot(f[1])).normalized()
+		var to_sea: Vector3 = shore - (found["inland"] as Vector3)
+		var seaward := Vector2(to_sea.dot(f[2]), to_sea.dot(f[1])).normalized()
+		var toward := seaward
 		var probes := PackedVector3Array([_offset(shore, f, -1.2, 0.0), _offset(shore, f, 1.2, 0.0),
 			_offset(shore, f, 0.0, -1.2), _offset(shore, f, 0.0, 1.2)])
 		var relief: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], probes, _ctx.exag, true, 0.0, false)
@@ -2400,7 +2371,8 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 		var test_start := _offset(shore, f, -toward.x * 0.72, -toward.y * 0.72)
 		var test_end := _offset(shore, f, toward.x * 1.08, toward.y * 1.08)
 		if _dry_points(PackedVector3Array([test_start, test_end]), -DRY_MIN_M) != PackedByteArray([1, 0]):
-			continue
+			# On an uneven shore downhill can be along it. Straight out from the land behind there is water (shore_site.h).
+			toward = seaward
 		var id := int(g.get("id", key))
 		var chunk := _chunk(shore, {}, false)
 		list.append(chunk)
@@ -2410,6 +2382,25 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 			biome = 8
 		var act: Dictionary = _ctx.get("activity", {}).get(id, {})
 		_harbour(items, stretches, chunk, id, g, shore, f, toward, e, unit, cell, biome, act, known)
+
+
+# The first place from `xy` straight up the beach where a building's whole yard is this far above the sea. Where the
+# shore is so flat that there is none within reach, `xy` itself.
+func _up_beach(c: Vector3, f: Array, xy: Vector2, toward: Vector2, above_m: float) -> Vector2:
+	const HALF := 0.75   # of the largest of them, a little over 6 m
+	const STEP := 0.25
+	var side := Vector2(-toward.y, toward.x) * HALF
+	var dirs := PackedVector3Array()
+	var steps := int(BEACH_MOST / STEP)
+	for i in steps:
+		for corner: Vector2 in [toward * HALF + side, toward * HALF - side, -toward * HALF + side, -toward * HALF - side]:
+			var p := xy - toward * STEP * i + corner
+			dirs.append(_offset(c, f, p.x, p.y))
+	var dry := _dry_points(dirs, above_m - DRY_MIN_M)
+	for i in steps:
+		if dry[4 * i] and dry[4 * i + 1] and dry[4 * i + 2] and dry[4 * i + 3]:
+			return xy - toward * STEP * i
+	return xy
 
 
 func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dictionary, c: Vector3, f: Array,
@@ -2428,7 +2419,7 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 	# Its 10 m deck extends 5 m either way. Overlap the quay's seawall.
 	var pier_xy := toward * 0.57
 	var pier_tip := _offset(c, f, toward.x * 1.17, toward.y * 1.17)
-	var wh_xy := quay_xy - toward * 1.25 + side * 1.2
+	var wh_xy := _up_beach(c, f, quay_xy - toward * 1.25 + side * 1.2, toward, DRY_MIN_M)
 	var wh_pt := _offset(c, f, wh_xy.x, wh_xy.y)
 	# Probe which side of the quay is drier for the boathouse & storm beached boats.
 	var bh_l := quay_xy - toward * 1.15 - side * 1.2
@@ -2439,8 +2430,8 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		_offset(c, f, (shore_pt - toward * 1.0 - side * 0.95).x, (shore_pt - toward * 1.0 - side * 0.95).y),
 		_offset(c, f, (shore_pt - toward * 1.1 + side * 0.95).x, (shore_pt - toward * 1.1 + side * 0.95).y),
 	])
-	var p_dry := _dry_points(probe_dirs, 0.0)
-	var bh_xy := bh_l if p_dry[0] == 1 or p_dry[1] == 0 else bh_r
+	var p_dry := _dry_points(probe_dirs, BEACH_MIN_M - DRY_MIN_M)
+	var bh_xy := _up_beach(c, f, bh_l if p_dry[0] == 1 or p_dry[1] == 0 else bh_r, toward, BEACH_MIN_M)
 	var beach_sign := -1.0 if p_dry[2] == 1 else (1.0 if p_dry[3] == 1 else -1.0)
 	var crane_xy := quay_xy + toward * 0.28 + side * 0.72
 
@@ -2532,7 +2523,7 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 	else:
 		# Storm-closed / idle: zero crane, zero bobbing boats, boats drawn ashore tilted & still, empty skids on quay.
 		for k in 2:
-			var bp := shore_pt - toward * (1.05 + 0.35 * k) + side * beach_sign * (0.95 + 0.65 * k)
+			var bp := _up_beach(c, f, shore_pt - toward * (1.05 + 0.35 * k) + side * beach_sign * (0.95 + 0.65 * k), toward, BEACH_MIN_M)
 			var bkey := odd_boat(harbour_boat("boats/rowing" if k == 0 else "boats/moored", craft, biome, k + 1, _hash(id, k + 307),
 				int(g.get("practices", 0))),
 				_ctx.otherworld, biome, _hash(id, k + 331), _hash(id, k + 353))
@@ -2922,6 +2913,7 @@ func _on_land(items: Array, slot: String) -> Array:
 			corners.append(edge)
 			dirs.append(edge)
 		if _ctx.sim.river_covers_footprint(corners, 0.035):
+			_refuse(it, "river")
 			dirs.resize(start)
 			continue
 		for k in 4:
@@ -2937,7 +2929,7 @@ func _on_land(items: Array, slot: String) -> Array:
 	# The ground's heights in doubles: float32 points differ by up to 0.4 m of rounding. Over a
 	# building's footprint the sphere's own curve is a tenth of a millimetre.
 	var radii: PackedFloat64Array = samples[2]
-	var dry_min := float(_ctx.sea) + DRY_MIN_M
+	var sea := float(_ctx.sea)
 	candidates.sort_custom(func(a, b):
 		var first: Item = a[0][1]
 		var second: Item = b[0][1]
@@ -2955,6 +2947,7 @@ func _on_land(items: Array, slot: String) -> Array:
 		var hi: float = -INF
 		var lo: float = INF
 		var dry := true
+		var dry_min := sea + (BEACH_MIN_M if it.key.begins_with("boats/") or it.key == "dock/boathouse" or it.key == "town_props/drying_net" else DRY_MIN_M)
 		for j in range(i, i + 9):
 			dry = dry and heights[j] >= dry_min
 			var height := radii[j] - radii[i + 8]
@@ -2965,6 +2958,7 @@ func _on_land(items: Array, slot: String) -> Array:
 		var levelled := _feet.has(it.key)
 		var max_rel := maxf(model.size.y * it.scale * (0.75 if levelled else 0.55), 0.002 / _planet_km)
 		if not dry or hi - lo > max_rel:
+			_refuse(it, "steep" if dry else "wet")
 			continue
 		var grade_lim := PLINTH_MAX_GRADE if levelled else MAX_GRADE
 		# What shows a place's ways (civic_works.py). Drains, posts and set stones reach below ground,
@@ -2972,8 +2966,10 @@ func _on_land(items: Array, slot: String) -> Array:
 		var civic := it.key.begins_with("civicworks/") or it.key.begins_with("manufacture/")
 		var sunk := civic and it.key.get_slice("/", 1) in BEDDED
 		if not tree and not sunk and hi - lo > grade_lim * Vector2(model.size.x, model.size.z).length() * it.scale:
+			_refuse(it, "steep")
 			continue
 		if not tree and not sunk and not levelled and hi - lo > RIGID_RELIEF * model.size.y * it.scale:
+			_refuse(it, "steep")
 			continue
 		var basis: Basis = candidate[2]
 		it.plinth = 0.0
@@ -3007,6 +3003,7 @@ func _on_land(items: Array, slot: String) -> Array:
 		# The dresser found each civic piece clear ground of its own (TownDresser._free), which a world
 		# box round a turned neighbour would deny it.
 		if not civic and _solids.overlaps(bounds, own_near):
+			_refuse(it, "taken")
 			continue
 		if sunk and it.key.get_slice("/", 1) in ["drain", "barrier", "sick_mark"]:
 			kept.append(entry)   # and claims nothing: the houses beside it keep their ground
@@ -3016,6 +3013,13 @@ func _on_land(items: Array, slot: String) -> Array:
 			_structure_solids.add(slot, bounds)
 		kept.append(entry)
 	return kept
+
+
+static func _refuse(it: Item, why: String) -> void:
+	if log_placements:
+		_log_lock.lock()
+		refused_log.append([it.key, why, it.dir])
+		_log_lock.unlock()
 
 
 # Where a building's base meets the ground: the footprint (x and z) of its vertices within half a

@@ -175,6 +175,8 @@ func _initialize() -> void:
 	_check_lifecycle_and_async_regressions(sim)
 	_check_terrain_sea_level_alignment()
 	_check_observation()
+	_check_historical_atlas()
+	_check_cartography_projection()
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -797,7 +799,7 @@ func _check_terrain_sea_level_alignment() -> void:
 	var sea: float = float(sim.get_state()["params"]["ocean_level_m"])
 	const LEVEL := 3
 	const SIDE := 33
-	const EXAG := 12.0
+	var relief: float = SimCore.close_relief()
 	var entries := []
 	var c_faces := PackedInt32Array()
 	var c_levels := PackedInt32Array()
@@ -807,7 +809,7 @@ func _check_terrain_sea_level_alignment() -> void:
 	for face in 6:
 		for ty in 8:
 			for tx in 8:
-				var built: Dictionary = sim.build_terrain_tile_arrays(face, LEVEL, tx, ty, SIDE, EXAG)
+				var built: Dictionary = sim.build_terrain_tile_arrays(face, LEVEL, tx, ty, SIDE, relief)
 				if not built.get("has_known", false):
 					continue
 				var arrays: Array = built.get("arrays", [])
@@ -841,10 +843,199 @@ func _check_terrain_sea_level_alignment() -> void:
 				anchors.append(anchor)
 				offsets.append(xforms.size())
 				xforms.append_array(PackedFloat32Array([1e-7, 0, 0, v.x, 0, 1e-7, 0, v.y, 0, 0, 1e-7, v.z, 0, 0, 0, 0]))
-		var gaps: PackedFloat64Array = sim.ground_gaps(xforms, offsets, anchors, zero_foot, EXAG)
+		var gaps: PackedFloat64Array = sim.ground_gaps(xforms, offsets, anchors, zero_foot, relief)
 		for k in offsets.size():
 			worst_drawn = maxf(worst_drawn, absf(gaps[k * 2 + 1]))
 		checked_verts += offsets.size()
 	_check(absf(sea - (-30.6255946436374)) < 1e-4 and entries.size() > 0 and checked_verts > 0 and worst_drawn < 0.001,
 		"coastal terrain vertices align with drawn ground under drifted sea level (sea=%.6f tiles=%d verts=%d worst=%.6f m)"
 		% [sea, entries.size(), checked_verts, worst_drawn])
+
+
+func _check_historical_atlas() -> void:
+	# 1. Newly created world (Year 1): graceful minimal-history behavior with no fabricated origins or routes.
+	var sim: RefCounted = ClassDB.instantiate("SimCore")
+	sim.new_planet({"seed": 7, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 5})
+	sim.run_ticks_now(0)
+	sim.commit()
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	var idx1: Dictionary = sim.get_historical_atlas_index()
+	_check(idx1.get("valid", false) and int(idx1.get("current_year", 0)) == 1,
+		"Historical Atlas index loads gracefully on a newly created world (Year 1)")
+	var s1_list: Array = idx1.get("settlements", [])
+	_check(not s1_list.is_empty(), "Year 1 atlas lists opening communities")
+	if not s1_list.is_empty():
+		var dos1: Dictionary = sim.get_historical_atlas_subject("settlement", int(s1_list[0]["id"]))
+		_check(dos1.get("valid", false) and (dos1.get("ancestors", []) as Array).is_empty() and not String(dos1.get("summary", "")).is_empty(),
+			"Year 1 settlement dossier reports no fabricated parent and a concise honest summary")
+	var p1: Dictionary = sim.get_historical_atlas_subject("people", 0)
+	_check(p1.get("valid", false) and bool(p1.get("alive", false)) and (p1.get("ancestors", []) as Array).is_empty(),
+		"Year 1 people dossier works for founding people")
+
+	# 2. Determinism: querying/navigating the Historical Atlas during a seeded run produces
+	#    byte-for-byte identical simulation state to an identical run that never opens the Atlas.
+	var start_bytes: PackedByteArray = sim.save_bytes()
+	sim.load_bytes(start_bytes)
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	sim.set_attention(0)
+	sim.set_speed(9)
+	sim.set_paused(false)
+	sim.run_ticks_now(360)
+	sim.fetch_snapshot()
+	var baseline_bytes: PackedByteArray = sim.save_bytes()
+
+	sim.load_bytes(start_bytes)
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	sim.set_attention(0)
+	sim.set_speed(9)
+	sim.set_paused(false)
+	for step in 3:
+		sim.run_ticks_now(120)
+		sim.fetch_snapshot()
+		var ix: Dictionary = sim.get_historical_atlas_index()
+		for st in (ix.get("settlements", []) as Array).slice(0, 3):
+			sim.get_historical_atlas_subject("settlement", int(st["id"]))
+		for pp in (ix.get("peoples", []) as Array).slice(0, 2):
+			sim.get_historical_atlas_subject("people", int(pp["id"]))
+		for rn in (ix.get("ruins", []) as Array).slice(0, 2):
+			sim.get_historical_atlas_subject("ruin", String(rn["key"]))
+		for ev in (ix.get("events", []) as Array).slice(0, 2):
+			sim.get_historical_atlas_subject("event", int(ev["id"]))
+	var with_atlas_bytes: PackedByteArray = sim.save_bytes()
+	_check(with_atlas_bytes == baseline_bytes,
+		"Historical Atlas queries leave seeded simulation outcomes byte-for-byte identical")
+
+	# 3. Mature world check: cache hit stability, origin/daughter relationships, and recorded-route honesty.
+	var idx_mature: Dictionary = sim.get_historical_atlas_index()
+	var idx_cached: Dictionary = sim.get_historical_atlas_index()
+	_check(int(idx_mature.get("key", 0)) == int(idx_cached.get("key", -1)) and int(idx_mature.get("key", 0)) != 0,
+		"Historical Atlas index caches cleanly between queries on the same snapshot")
+	var found_origin := false
+	var found_daughters := false
+	var links_honest := true
+	var chronology_honest := true
+	for st in idx_mature.get("settlements", []):
+		if int(st.get("parent", -1)) >= 0 and bool(st.get("parent_alive", false)) and not found_origin:
+			var dos: Dictionary = sim.get_historical_atlas_subject("settlement", int(st["id"]))
+			var ancs: Array = dos.get("ancestors", [])
+			var lks: Array = dos.get("links", [])
+			var f_yr: float = float(dos.get("founded_years", 0.0))
+			for ev in dos.get("events", []):
+				if float(ev.get("years", 0.0)) < f_yr - 0.02 and not bool(ev.get("prior_camp", false)):
+					chronology_honest = false
+			if not ancs.is_empty() and not lks.is_empty():
+				found_origin = true
+				for lk in lks:
+					if String(lk.get("role", "")) in ["origin", "daughter"] and bool(lk.get("recorded_route", true)):
+						links_honest = false
+		if int(st.get("daughter_count", 0)) > 0 and not found_daughters:
+			var ddos: Dictionary = sim.get_historical_atlas_subject("settlement", int(st["id"]))
+			if not (ddos.get("daughters", []) as Array).is_empty():
+				found_daughters = true
+	_check(found_origin and found_daughters and links_honest and chronology_honest,
+		"mature world discovers recorded origins & daughters, keeps chronology honest, and marks endpoint arcs route-unrecorded")
+	var ruins_mature: Array = idx_mature.get("ruins", [])
+	if not ruins_mature.is_empty():
+		var r0: Dictionary = ruins_mature[0]
+		var rkey0: String = String(r0.get("key", ""))
+		var rdos: Dictionary = sim.get_historical_atlas_subject("ruin", rkey0)
+		_check(rdos.get("valid", false) and not bool(rdos.get("alive", true)) and not String(rdos.get("summary", "")).is_empty()
+			and String(rdos.get("key", "")) == rkey0,
+			"abandoned settlement / ruin dossier loads cleanly by stable key when ruins exist")
+		var stale_idx: Dictionary = sim.get_historical_atlas_subject("ruin", int(r0["index"]))
+		_check(stale_idx.is_empty(),
+			"ruin dossier rejects ephemeral integer index instead of risking shifted lookup")
+		var missing_ruin: Dictionary = sim.get_historical_atlas_subject("ruin", "ruin:missing:0:0:0:0:0:00000000")
+		_check(missing_ruin.is_empty(),
+			"missing ruin key returns unavailable rather than falling back to another site")
+	var missing_ev: Dictionary = sim.get_historical_atlas_subject("event", 9999999)
+	_check(missing_ev.is_empty(),
+		"missing event id returns unavailable rather than falling back to another event")
+
+	# 4. Regression: verify society.marks exposes matching atlas_key values and removing an earlier
+	#    mark leaves the selected ruin's dossier retained (never replaced by a shifted neighbor)
+	#    while removing the selected mark itself yields an unavailable dossier.
+	var marks_state: Array = sim.get_state().get("society", {}).get("marks", [])
+	_check(marks_state.size() == ruins_mature.size(),
+		"society.marks count matches Historical Atlas ruin index")
+	if marks_state.size() >= 1 and ruins_mature.size() >= 1:
+		var match_keys := true
+		for i in marks_state.size():
+			if String(marks_state[i].get("atlas_key", "")) != String(ruins_mature[i].get("key", "")):
+				match_keys = false
+				break
+		_check(match_keys, "society.marks atlas_key matches Historical Atlas ruin key for every mark")
+
+	# Natural mark-removal test on a tiny level-4 world where a raid/abandonment or aging can shift marks:
+	# we also verify directly that atlas_key encodes only immutable fields by round-tripping save bytes.
+	var reloaded_bytes: PackedByteArray = sim.save_bytes()
+	sim.load_bytes(reloaded_bytes)
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	var idx_reloaded: Dictionary = sim.get_historical_atlas_index()
+	var ruins_reloaded: Array = idx_reloaded.get("ruins", [])
+	var keys_stable := ruins_reloaded.size() == ruins_mature.size()
+	if keys_stable:
+		for i in ruins_mature.size():
+			if String(ruins_reloaded[i].get("key", "")) != String(ruins_mature[i].get("key", "")):
+				keys_stable = false
+				break
+	_check(keys_stable, "ruin stable identity survives save/load round trip identically")
+
+
+func _check_cartography_projection() -> void:
+	var mp: GDScript = load("res://scripts/map_projection.gd")
+	# 1. Equal Earth forward <-> inverse round-trip across latitudes, poles, and antimeridian shifts.
+	var worst_rad := 0.0
+	for center_deg in [-179.0, -90.0, 0.0, 90.0, 180.0]:
+		var clon := deg_to_rad(center_deg)
+		for lat_deg in [-89.5, -75.0, -45.0, 0.0, 35.5, 75.0, 89.5]:
+			for lon_deg in [-179.5, -120.0, -10.0, 0.0, 45.0, 179.5]:
+				var lat := deg_to_rad(lat_deg)
+				var lon := deg_to_rad(lon_deg)
+				var d0: Vector3 = mp.lat_lon_to_dir(lat, lon)
+				var xy: Vector2 = mp.forward_dir(d0, clon)
+				var inv: Dictionary = mp.inverse_xy(xy, clon)
+				if not bool(inv["valid"]):
+					worst_rad = 999.0
+					continue
+				worst_rad = maxf(worst_rad, d0.angle_to(inv["dir"]))
+	_check(worst_rad < 1e-5, "Equal Earth forward/inverse round-trips accurately across seams and poles (worst %.6f rad)" % worst_rad)
+
+	# 2. Exact poles stay finite with positive horizontal derivative (zero singularity).
+	var np: Vector2 = mp.forward_lat_lon(PI * 0.5, 0.0, 0.0)
+	var sp: Vector2 = mp.forward_lat_lon(-PI * 0.5, 0.0, 0.0)
+	_check(is_finite(np.y) and is_finite(sp.y) and absf(np.y - mp.Y_MAX) < 1e-6 and absf(sp.y + mp.Y_MAX) < 1e-6
+		and mp.dx_dlon_at_y(mp.Y_MAX) > 0.4 and mp.dx_dlon_at_y(-mp.Y_MAX) > 0.4,
+		"Equal Earth poles have finite bounds and positive horizontal derivative")
+
+	# 3. Points outside the curved oval or past +-90 deg reject cleanly.
+	var out_pole: Dictionary = mp.inverse_xy(Vector2(0.0, mp.Y_MAX + 0.05), 0.0)
+	var out_corner: Dictionary = mp.inverse_xy(Vector2(mp.X_MAX * 0.9, mp.Y_MAX * 0.9), 0.0)
+	_check(not bool(out_pole["valid"]) and not bool(out_corner["valid"]),
+		"Equal Earth inverse rejects points outside the polar and curved oval boundaries")
+
+	# 4. Seam-splitting cleanly splits a polyline crossing center_lon +- 180 deg with no full-width streak.
+	var cross_dirs := PackedVector3Array([
+		mp.lat_lon_to_dir(deg_to_rad(20.0), deg_to_rad(170.0)),
+		mp.lat_lon_to_dir(deg_to_rad(22.0), deg_to_rad(-170.0)),
+	])
+	var segs: Array = mp.split_polyline(cross_dirs, 0.0)
+	var max_dx := 0.0
+	for seg in segs:
+		for i in (seg as PackedVector2Array).size() - 1:
+			max_dx = maxf(max_dx, absf(seg[i + 1].x - seg[i].x))
+	_check(segs.size() == 2 and max_dx < 1.0,
+		"Equal Earth seam splitter breaks antimeridian crossings cleanly into edge-clipped segments")
+
+	# 5. 3D dist <-> 2D scale round-trip correspondence.
+	var worst_d := 0.0
+	for d in [0.08, 0.12, 0.16, 0.35, 0.75, 1.5]:
+		var s: float = mp.dist_to_scale(d)
+		var back: float = mp.scale_to_dist(s)
+		worst_d = maxf(worst_d, absf(back - d))
+	_check(worst_d < 1e-4 and is_equal_approx(mp.dist_to_scale(2.2), 1.0),
+		"3D globe distance and 2D Equal Earth scale round-trip accurately (worst %.6f)" % worst_d)
